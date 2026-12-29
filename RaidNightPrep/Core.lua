@@ -60,8 +60,7 @@ function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
 				-- A raider only gives away what is above its own target.
 				local spare = Core.Held(me, id) - (mine[id] and mine[id].want or 0)
 				row.send = math.max(0, math.min(row.short, sendable[id] or 0, spare))
-				row.here = math.max(0, math.min(me.bank[id] or 0, spare - row.send))
-				if row.send == row.short then row.here = 0 end
+				row.here = math.max(0, math.min(me.bank[id] or 0, spare - row.send, row.short - row.send))
 			end
 			local elsewhere = 0
 			for key, char in pairs(db.chars) do

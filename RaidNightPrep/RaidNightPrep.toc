@@ -2,7 +2,7 @@
 ## Title: Raid Night Prep
 ## Notes: Tops up your main's raid consumables from your bank toons in one click.
 ## Author: dogshep
-## Version: 0.1.1
+## Version: 0.1.2
 ## IconTexture: Interface\Icons\inv_potion_62
 ## SavedVariables: RaidNightPrepDB
 ## AddonCompartmentFunc: RaidNightPrep_Toggle

@@ -23,7 +23,7 @@ it works out what the raider is short of, and on one click splits, attaches and 
 
 **Performance Goals**: Full DPS list sent in under one minute; no per-frame work when idle
 
-**Constraints**: 12 attachments a letter; about one hour delivery; each step waits for the client
+**Constraints**: 12 attachments a letter; each step waits for the client
 
 **Scale/Scope**: Tens of characters, about 25 items
 

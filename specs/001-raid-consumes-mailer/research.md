@@ -7,7 +7,7 @@ API lists from Ketho/BlizzardInterfaceResources (`forever`), and web pages where
 - **Decision**: `C_Container.PickupContainerItem` + `ClickSendMailItemButton()` + `SendMail(name, subject, body)`, one letter at a time, waiting for `MAIL_SEND_SUCCESS` or `MAIL_FAILED`.
 - **Rationale**: These are the calls Blizzard's own Send tab makes, and TradeSkillMaster, which lists Interface 16001, uses the same sequence, several letters after one click.
 - **Alternatives considered**: `UseContainerItem` (depends on which tab is open).
-- **Risk**: Not proven in the live client by us. `/rnp check` and the in-game checklist cover it.
+- **Risk**: Proven in game by Shep on 2026-12-29: 5 Free Action Potions, 1 letter.
 
 ## Splitting stacks
 - **Decision**: Split into an empty bag slot, wait for it to settle, then attach.
@@ -19,7 +19,7 @@ API lists from Ketho/BlizzardInterfaceResources (`forever`), and web pages where
 
 ## Delivery time
 - **Decision**: Track sent letters and count them as covered.
-- **Rationale**: Delivery takes about 60 minutes (same source).
+- **Rationale**: Mail between characters on one account is instant (confirmed in game by Shep, 2026-12-29; the 60 minutes in the source above is for other accounts). Tracking is still needed, because letters sit in the mailbox until the main takes them. No logic uses a delivery time.
 
 ## Tracking letters
 - **Decision**: Number every letter in its subject ("Raid Night Prep #12"). On the raider's inbox, match numbers and read the real attachments.

@@ -32,7 +32,7 @@ click mails exactly the shortfall.
 
 Items on their way to the main count as covered, whichever bank toon I open next.
 
-**Why this priority**: Mail takes about an hour. Without this, a second bank toon would send everything again.
+**Why this priority**: The add-on only sees the items on the main after the main empties its mailbox. Without this, a second bank toon would send everything again.
 
 **Independent Test**: Send from one bank toon, open a second one, and see nothing left to send for those items.
 

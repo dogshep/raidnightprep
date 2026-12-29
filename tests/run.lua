@@ -167,6 +167,7 @@ test("an unticked item stays", function()
 	eq(ns.UI.frame.send:GetText(), "Send 20 items to Shep Dog")
 	send(m, ns)
 	eq(m:total(FAP), 5)
+	eq(ns.UI.frame.send:GetText(), "Tick an item to send it")
 end)
 
 test("closing the mailbox stops the send", function()
@@ -253,6 +254,8 @@ test("bank contents: shown, not sent, and not wiped while the bank is closed", f
 	m:fire("BAG_UPDATE_DELAYED")
 	local row = ns.Tracker.Rows()[1]
 	eq(row.send, 0) eq(row.here, 15) eq(row.need, 5)
+	db.lists.DPS[1].want = 5
+	eq(ns.Tracker.Rows()[1].here, 5, "only what is needed")
 end)
 
 test("commands: add, remove, reset, check", function()

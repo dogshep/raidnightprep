@@ -18,7 +18,7 @@ Change a number in the list, set it to 0 to remove the item, or drag an item ont
 ## Good to know
 - R.O.I.D.S., Ground Scorpok Assay and Lung Juice Cocktail are soulbound and cannot be mailed.
 - Items in a bank toon's bank have to be taken out first. The list tells you how many.
-- Mail takes about an hour.
+- Mail between your own characters arrives at once. It counts as "in the mail" until your main takes it out.
 - `/rnp help` lists all commands. `/rnp check` tests that everything the add-on needs is there.
 
 ## Development

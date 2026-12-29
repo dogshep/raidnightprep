@@ -7,4 +7,4 @@ In game, in this order:
 2. On a bank toon with a few consumables: open a mailbox. The checklist opens with the shortfall.
 3. Untick everything except one cheap item that needs a split. Click Send. Check that the letter went to the right full name.
 4. Tick the rest and Send. Reopen: nothing should be offered twice.
-5. On the main, after about an hour: open the mailbox. The list shows "in mail". Take everything: the list shows Ready.
+5. On the main: open the mailbox. The list shows "in mail". Take everything: the list shows Ready.

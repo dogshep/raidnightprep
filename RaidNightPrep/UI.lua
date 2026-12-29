@@ -27,11 +27,13 @@ local function statusText(row)
 	end
 	if row.soulbound then return GREY .. "Soulbound, can't be mailed|r" end
 	if row.send > 0 then
+		if skip[row.id] then return GREY .. "Not ticked, has " .. row.send .. "|r" end
 		local text = YELLOW .. "Send " .. row.send .. "|r"
 		if row.send < row.short then text = text .. GREY .. " of " .. row.short .. "|r" end
+		if row.here > 0 then text = text .. ORANGE .. ", " .. row.here .. " in bank|r" end
 		return text
 	end
-	if row.here > 0 then return ORANGE .. row.here .. " in this bank|r" end
+	if row.here > 0 then return ORANGE .. "Take " .. row.here .. " out of this bank|r" end
 	local other = row.others[1]
 	if other then
 		-- Amount first, so the part that matters survives a very long name.
@@ -160,14 +162,16 @@ end
 
 -- What one click would mail.
 local function sendable(rows)
-	local out, items = {}, 0
+	local out, items, unticked = {}, 0, false
 	for _, row in ipairs(rows) do
 		if row.send > 0 and not skip[row.id] then
 			out[#out + 1] = row
 			items = items + row.send
+		elseif row.send > 0 then
+			unticked = true
 		end
 	end
-	return out, items
+	return out, items, unticked
 end
 
 local function onSend()
@@ -288,7 +292,7 @@ function UI.Refresh()
 		frame.empty:SetText("")
 	end
 
-	local _, items = sendable(rows)
+	local _, items, unticked = sendable(rows)
 	if Sender.Running() then
 		frame.send:SetText("Stop")
 		frame.send:SetEnabled(true)
@@ -296,7 +300,7 @@ function UI.Refresh()
 		frame.send:SetText(raider and ("%d of %d ready"):format(ready, #rows) or "Nothing to do yet")
 		frame.send:SetEnabled(false)
 	elseif items == 0 then
-		frame.send:SetText("Nothing to send from this character")
+		frame.send:SetText(unticked and "Tick an item to send it" or "Nothing to send from this character")
 		frame.send:SetEnabled(false)
 	elseif not ns.mailOpen then
 		frame.send:SetText(("Open a mailbox to send %d items"):format(items))

@@ -165,7 +165,7 @@ local function finish(failure)
 	end
 	Tracker.Snapshot()
 	local text = done.sent == 0 and "Nothing was sent."
-		or ("Sent %d items to %s in %d letter%s. Mail takes about an hour."):format(
+		or ("Sent %d items to %s in %d letter%s. Ready to pick up at a mailbox."):format(
 			done.sent, done.name, done.letters, done.letters == 1 and "" or "s")
 	if failure then text = text .. " Stopped: " .. failure .. "." end
 	ns.Print(text)
