@@ -114,7 +114,7 @@ local function addItem(id)
 		if lineFor(id) then
 			say(ns.ItemName(id) .. " is already here. Change its number.")
 		else
-			Tracker.SetWant(id, removed[id] or 20, use)
+			Tracker.SetWant(id, removed[id] or Tracker.UsualWant(id), use)
 			say(("Added %s to the %s. Type how many you want."):format(ns.ItemName(id), where))
 		end
 	end
@@ -191,6 +191,9 @@ local function makeAddBox()
 	box.Instructions:SetText("Add an item: type its name")
 	box:HookScript("OnEditFocusGained", showMatches)
 	box:HookScript("OnEditFocusLost", function() frame.matches:Hide() end)
+	-- The game takes the focus away as soon as the mouse goes down somewhere else. Without
+	-- this the results would be gone before the click on one of them counts.
+	function box:HasStickyFocus() return frame.matches:IsShown() and frame.matches:IsMouseOver() end
 	box:HookScript("OnTextChanged", showMatches)
 	box:SetScript("OnEnterPressed", function() pick(frame.matches.buttons[1].id) end)
 	frame.add = box
@@ -200,6 +203,10 @@ local function makeAddBox()
 	list:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
 	list:SetWidth(290)
 	list:EnableMouse(true)
+	local back = list:CreateTexture(nil, "BACKGROUND")
+	back:SetPoint("TOPLEFT", 3, -3)
+	back:SetPoint("BOTTOMRIGHT", -3, 3)
+	back:SetColorTexture(0.06, 0.06, 0.09, 1) -- so the rows behind it do not show through
 	list.buttons = {}
 	for i = 1, MATCHES do
 		local button = CreateFrame("Button", nil, list)
@@ -261,6 +268,8 @@ local function makeLine(parent, index)
 	line.want:SetNumeric(true)
 	line.want:SetMaxLetters(4)
 	-- Enter or clicking elsewhere keeps the new number, Escape puts the old one back.
+	-- Inside the window finishEdit does this, so rows cannot move under a click.
+	function line.want:HasStickyFocus() return frame:IsMouseOver() end
 	line.want:SetScript("OnEditFocusGained", function(self) self.row = line.row end)
 	line.want:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 	line.want:SetScript("OnEscapePressed", function(self)
@@ -317,6 +326,7 @@ local function listMenu(_, root)
 	local raider = ns.db.chars[key]
 	local function used(name) return raider.use[name] or false end
 	local function toggle(name)
+		finishEdit()
 		Tracker.UseList(key, name, not raider.use[name])
 		say("")
 		ns.Changed()
@@ -345,6 +355,7 @@ local function listMenu(_, root)
 end
 
 local function setRaider(on)
+	finishEdit()
 	ns.me.raider = on
 	ns.viewKey = nil
 	say("")
@@ -406,7 +417,10 @@ local function create()
 	end)
 	frame:SetScript("OnReceiveDrag", dropItem)
 	frame:SetScript("OnMouseUp", dropItem)
-	frame:SetScript("OnHide", function() wipe(skip) end)
+	frame:SetScript("OnHide", function()
+		finishEdit()
+		wipe(skip)
+	end)
 	table.insert(UISpecialFrames, "RaidNightPrepFrame") -- Escape closes it
 
 	local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -418,6 +432,7 @@ local function create()
 	frame.who:SetPoint("TOPLEFT", 14, -30)
 	frame.who:SetScript("OnClick", function()
 		if Sender.Running() then return end
+		finishEdit()
 		Tracker.NextRaider()
 		ns.Changed()
 	end)

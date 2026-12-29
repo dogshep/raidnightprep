@@ -348,11 +348,11 @@ test("add box: finds an item nobody owns, adds it, and asks for the number", fun
 	ui.type("mana maj")
 	eq(ui.f.matches:IsShown(), true)
 	eq(ui.f.matches.buttons[1].text:GetText(), "Major Mana Potion")
-	ui.m:click(ui.f.matches.buttons[1])
+	ui.m:click(ui.f.matches.buttons[1], ui.f.matches, ui.f)
 	eq(ui.f.matches:IsShown(), false)
 	eq(ui.f.add:GetText(), "")
 	local item = ui.db.lists.DPS[2]
-	eq(item.id, 13444) eq(item.want, 20)
+	eq(item.id, 13444) eq(item.want, 10, "the usual number for it")
 	eq(#ui.db.lists.Tank, 0, "only the list in use")
 	local want = ui.line(13444).want
 	eq(want:HasFocus(), true, "ready to type the number")
@@ -397,6 +397,14 @@ test("numbers: clicking elsewhere keeps, Escape restores, 0 removes", function()
 	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].want, 4)
 	want:SetFocus() want:SetText("0") ui.enter(want)
 	eq(#ui.db.lists.DPS, 0)
+end)
+
+test("0 typed in one row, then the x of another: exactly those two go", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }, { 13444, 3 }))
+	local want, x = ui.line(MONGOOSE).want, ui.line(FAP).remove
+	want:SetFocus() want:SetText("0")
+	ui.m:click(x, ui.f)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].id, 13444)
 end)
 
 test("dragging an item that is listed keeps its number", function()

@@ -36,11 +36,13 @@ local function widget()
 			Mock.focus = nil
 			if s.scripts.OnEditFocusLost then s.scripts.OnEditFocusLost(s) end
 		end,
+		IsMouseOver = function(s) return Mock.over ~= nil and Mock.over[s] or false end,
 		GetHeight = function() return 300 end,
 		GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
 	}
 	return setmetatable(w, { __index = function(_, k)
 		if real[k] then return real[k] end
+		if k == "HasStickyFocus" then return nil end
 		if type(k) == "string" and k:match("^%u") then
 			if k:match("^Create") then return function() return widget() end end
 			return function() end
@@ -304,6 +306,19 @@ function Mock:atBanker(open)
 	self:fire(open and "BANKFRAME_OPENED" or "BANKFRAME_CLOSED")
 end
 
-function Mock:click(button) button.scripts.OnClick(button) end
+-- A click as the client does it: mouse down takes the focus away first, unless the box
+-- holds on to it, and a button that is gone by then gets no click.
+-- `inside` are the frames under the mouse.
+function Mock:click(button, ...)
+	Mock.over = {}
+	for _, f in ipairs({ button, ... }) do Mock.over[f] = true end
+	local box = Mock.focus
+	if box and not (box.HasStickyFocus and box:HasStickyFocus()) then box:ClearFocus() end
+	Mock.over = nil
+	for _, f in ipairs({ button, ... }) do
+		if not f:IsShown() then return end
+	end
+	button.scripts.OnClick(button)
+end
 
 return Mock

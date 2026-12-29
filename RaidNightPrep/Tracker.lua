@@ -42,6 +42,18 @@ function Tracker.Starter(name)
 	end
 end
 
+-- The number an item gets when it is added: what the starter lists use, or 20.
+function Tracker.UsualWant(id)
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			for _, item in ipairs(spec) do
+				if item[1] == id then return item[2] end
+			end
+		end
+	end
+	return 20
+end
+
 -- Points in each talent tree, read the way the game's talent window does. The game's
 -- own "current specialization" always says the first tree in Forever.
 local function talentTrees()
