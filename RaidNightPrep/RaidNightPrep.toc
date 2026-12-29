@@ -3,6 +3,7 @@
 ## Notes: Tops up your main's raid consumables from your bank toons in one click.
 ## Author: dogshep
 ## Version: 0.3.2
+## X-Curse-Project-ID: 1916146
 ## IconTexture: Interface\Icons\inv_potion_62
 ## SavedVariables: RaidNightPrepDB
 ## AddonCompartmentFunc: RaidNightPrep_Toggle

@@ -50,4 +50,8 @@ Tests: `lua5.1 tests/run.lua`. They use a simulated client, which is not the sam
 
 `curseforge/` holds the logo and texts for the CurseForge page.
 
+To release: raise the version in the `.toc`, describe it in `CHANGELOG.md`, merge to `main`, then start **CurseForge release**
+under Actions and type the version. Tick **publish** to upload; without it the run only tests the key and the zip. Nothing
+is uploaded by a push or a merge. The key is the repository secret `CF_API_KEY`.
+
 MIT licence.
