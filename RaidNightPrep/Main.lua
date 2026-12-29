@@ -83,7 +83,7 @@ function commands.help()
 	print("  /rnp stop  stop sending or taking out")
 	print("  /rnp clearmail  forget letters on the way to the raider shown")
 	print("  /rnp forget <full name>  forget a character")
-	print("  /rnp reset confirm  put the built-in lists back")
+	print("  /rnp reset confirm  put the starter lists you use back as they were")
 end
 
 function commands.status()
@@ -91,12 +91,22 @@ function commands.status()
 	if #keys == 0 then ns.Print("No raider yet. Log in to your main and tick \"This character raids\".") end
 	for _, key in ipairs(keys) do
 		local char, ready = ns.db.chars[key], 0
-		local rows = Core.Targets(ns.db.lists, char.use, ns.LIST_NAMES)
+		local rows = Core.Targets(ns.db.lists, char.use, Tracker.ListNames())
 		for _, row in ipairs(rows) do
 			if Core.Held(char, row.id) + Core.InMail(char, row.id) >= row.want then ready = ready + 1 end
 		end
 		ns.Print(("%s: %d of %d ready, %d letters on the way."):format(char.name, ready, #rows, #char.mail))
 	end
+end
+
+local function starterNames()
+	local names = {}
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			for _, item in ipairs(spec) do names[item[1]] = item[3] end
+		end
+	end
+	return names
 end
 
 function commands.check()
@@ -110,10 +120,11 @@ function commands.check()
 	line(interface >= 16000 and interface < 17000, ("WoW: Forever client (%s, build %s, %d)"):format(version, build, interface))
 	line(ns.me.name and ns.me.name ~= "", "this character is \"" .. tostring(ns.me.name) .. "\", mail will use that name")
 	line(SendMail and ClickSendMailItemButton and ClearSendMail and GetSendMailItem and SetSendMailShowing, "mail functions")
+	line(MenuUtil and MenuUtil.CreateContextMenu, "menu functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
 	line(Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and Enum.BagIndex.CharacterBankTab_9, "bank tabs")
 	local waiting, different = 0, 0
-	for id, expected in pairs(ns.DEFAULT_NAMES) do
+	for id, expected in pairs(starterNames()) do
 		local name = C_Item.GetItemNameByID(id)
 		if not name then
 			C_Item.RequestLoadItemDataByID(id)
@@ -135,15 +146,15 @@ function commands.add(rest)
 	local id = tonumber(rest:match("item:(%d+)") or rest:match("^(%d+)"))
 	local tail = rest:gsub("|c.-|r", ""):gsub("|H.-|h.-|h", "")
 	if not rest:find("item:") then tail = tail:gsub("^%d+", "") end
-	local want, list = tail:match("(%d+)%s*(%a*)")
+	local want, list = tail:match("(%d+)%s*(.-)%s*$")
 	want = tonumber(want)
 	local use = {}
-	for _, name in ipairs(ns.LIST_NAMES) do
+	for _, name in ipairs(Tracker.ListNames()) do
 		if list and list:lower() == name:lower() then use[name] = true end
 	end
 	if list == "" and Tracker.Viewed() then use = ns.db.chars[Tracker.Viewed()].use end
 	if not id or not want or not next(use) then
-		ns.Print("Use: /rnp add <item link or ID> <number> [" .. table.concat(ns.LIST_NAMES, ", ") .. "]")
+		ns.Print("Use: /rnp add <item link or ID> <number> [" .. (table.concat(Tracker.ListNames(), ", ")) .. "]")
 		return
 	end
 	Tracker.SetWant(id, want, use)
@@ -175,11 +186,12 @@ end
 
 function commands.reset(rest)
 	if rest ~= "confirm" then
-		ns.Print("This replaces your lists with the built-in ones. Type /rnp reset confirm.")
+		ns.Print("This undoes your changes to starter lists. Lists of your own are kept. Type /rnp reset confirm.")
 		return
 	end
-	ns.db.lists = Tracker.DefaultLists()
-	ns.Print("Lists are back to the built-in ones.")
+	for name in pairs(ns.db.lists) do ns.db.lists[name] = Tracker.Starter(name) or ns.db.lists[name] end
+	Tracker.Snapshot()
+	ns.Print("The starter lists are back as they were.")
 	ns.Changed()
 end
 

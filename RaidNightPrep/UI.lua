@@ -8,6 +8,7 @@ ns.UI = UI
 local WIDTH, ROW, VISIBLE = 610, 22, 20
 local STATUS_X = 298 -- the status column takes the rest of the row
 local MATCHES = 8 -- most suggestions the add box shows
+local EMPTY_LIST = "My own list"
 local frame
 local lines = {}
 local skip = {} -- itemID -> true when unticked, until the window closes
@@ -15,7 +16,7 @@ local skip = {} -- itemID -> true when unticked, until the window closes
 function ns.ItemName(id)
 	local name = C_Item.GetItemNameByID(id)
 	if not name then C_Item.RequestLoadItemDataByID(id) end
-	return name or ns.DEFAULT_NAMES[id] or ns.CATALOGUE[id] or ("Item " .. id)
+	return name or ns.NAMES[id] or ("Item " .. id)
 end
 
 local GREEN, BLUE, YELLOW, ORANGE, RED, GREY =
@@ -75,15 +76,15 @@ local function say(text)
 	if not Sender.Running() then Sender.status = text end
 end
 
--- The ticked lists, and their names as text. Nil when there are none to edit.
-local function ticked()
+-- The lists in use, and their names as text. Nil when there are none to edit.
+local function inUse()
 	local key = Tracker.Viewed()
 	local use, names = key and ns.db.chars[key].use or {}, {}
-	for _, name in ipairs(ns.LIST_NAMES) do
+	for _, name in ipairs(Tracker.ListNames()) do
 		if use[name] then names[#names + 1] = name end
 	end
 	if #names == 0 then
-		say(key and "Tick a list first." or "Tick \"This character raids\" on your main first.")
+		say(key and "Pick a list first." or "Tick \"This character raids\" on your main first.")
 		return
 	end
 	return use, table.concat(names, " and ") .. (#names > 1 and " lists" or " list")
@@ -107,7 +108,7 @@ local function editNumber(id)
 end
 
 local function addItem(id)
-	local use, where = ticked()
+	local use, where = inUse()
 	if use then
 		if lineFor(id) then
 			say(ns.ItemName(id) .. " is already here. Change its number.")
@@ -128,7 +129,7 @@ local function finishEdit()
 end
 
 local function removeItem(row)
-	local use, where = ticked()
+	local use, where = inUse()
 	if not use then return end
 	removed[row.id] = row.want
 	Tracker.SetWant(row.id, 0, use)
@@ -136,7 +137,7 @@ local function removeItem(row)
 	ns.Changed()
 end
 
--- Add whatever item is on the cursor to the ticked lists.
+-- Add whatever item is on the cursor to the lists in use.
 local function dropItem()
 	finishEdit()
 	local kind, id = GetCursorInfo()
@@ -183,7 +184,7 @@ end
 
 local function makeAddBox()
 	local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
-	box:SetSize(250, 20)
+	box:SetSize(276, 20)
 	box:SetPoint("TOPRIGHT", -16, -56)
 	box:SetAutoFocus(false)
 	box.Instructions:SetText("Add an item: type its name")
@@ -292,7 +293,7 @@ local function makeLine(parent, index)
 	line.remove:SetScript("OnEnter", function(self)
 		self:SetAlpha(1)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Remove from the ticked lists")
+		GameTooltip:SetText("Remove from the list")
 		GameTooltip:Show()
 	end)
 	line.remove:SetScript("OnLeave", function(self)
@@ -308,27 +309,43 @@ local function makeLine(parent, index)
 	return line
 end
 
-local function makeCheck(parent, label, x, onClick)
-	local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-	check:SetSize(24, 24)
-	check:SetPoint("TOPLEFT", x, -54)
-	local text = check:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-	text:SetPoint("LEFT", check, "RIGHT", 0, 0)
-	text:SetText(label)
-	check:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
-	return check
-end
-
-local function setList(name, on)
+-- The menu under the list button: lists the player has, then starters by class.
+local function listMenu(_, root)
 	local key = Tracker.Viewed()
-	if key then ns.db.chars[key].use[name] = on or nil end
-	ns.Changed()
+	if not key then return end
+	local raider = ns.db.chars[key]
+	local function used(name) return raider.use[name] or false end
+	local function toggle(name)
+		Tracker.UseList(key, name, not raider.use[name])
+		say("")
+		ns.Changed()
+	end
+	local names = Tracker.ListNames()
+	if #names > 0 then
+		root:CreateTitle("Your lists")
+		for _, name in ipairs(names) do root:CreateCheckbox(name, used, toggle, name) end
+	end
+	local function starters(menu, class)
+		for _, spec in ipairs(ns.STARTERS[class]) do
+			if not ns.db.lists[spec.name] then menu:CreateCheckbox(spec.name, used, toggle, spec.name) end
+		end
+	end
+	root:CreateTitle("Starter lists")
+	if ns.STARTERS[raider.class] then starters(root, raider.class) end
+	local classes = {}
+	for class in pairs(ns.STARTERS) do classes[#classes + 1] = class end
+	table.sort(classes)
+	for _, class in ipairs(classes) do
+		if class ~= raider.class then
+			starters(root:CreateButton((LOCALIZED_CLASS_NAMES_MALE or {})[class] or class), class)
+		end
+	end
+	if not ns.db.lists[EMPTY_LIST] then root:CreateCheckbox(EMPTY_LIST .. " (empty)", used, toggle, EMPTY_LIST) end
 end
 
 local function setRaider(on)
 	ns.me.raider = on
 	ns.viewKey = nil
-	if on and not next(ns.me.use) then ns.me.use.DPS = true end
 	ns.Changed()
 end
 
@@ -388,7 +405,7 @@ local function create()
 	title:SetText("Raid Night Prep")
 
 	frame.who = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	frame.who:SetSize(250, 22)
+	frame.who:SetSize(270, 22)
 	frame.who:SetPoint("TOPLEFT", 14, -30)
 	frame.who:SetScript("OnClick", function()
 		if Sender.Running() then return end
@@ -396,13 +413,18 @@ local function create()
 		ns.Changed()
 	end)
 
-	frame.raider = makeCheck(frame, "This character raids", 280, setRaider)
-	frame.raider:ClearAllPoints()
-	frame.raider:SetPoint("TOPLEFT", 280, -29)
-	frame.lists = {}
-	for i, name in ipairs(ns.LIST_NAMES) do
-		frame.lists[name] = makeCheck(frame, name, 14 + (i - 1) * 76, function(on) setList(name, on) end)
-	end
+	frame.raider = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+	frame.raider:SetSize(24, 24)
+	frame.raider:SetPoint("TOPLEFT", 300, -29)
+	frame.raider:SetScript("OnClick", function(self) setRaider(self:GetChecked() and true or false) end)
+	local raids = frame.raider:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+	raids:SetPoint("LEFT", frame.raider, "RIGHT", 0, 0)
+	raids:SetText("This character raids")
+
+	frame.lists = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	frame.lists:SetSize(270, 22)
+	frame.lists:SetPoint("TOPLEFT", 14, -55)
+	frame.lists:SetScript("OnClick", function(self) MenuUtil.CreateContextMenu(self, listMenu) end)
 
 	makeAddBox()
 
@@ -438,10 +460,13 @@ function UI.Refresh()
 	frame.raider:SetChecked(ns.me.raider or false)
 	frame.who:SetText(raider and ((key == ns.meKey and "Checklist for " or "Send to ") .. raider.name) or "No raider yet")
 	frame.who:SetEnabled(many)
-	for name, check in pairs(frame.lists) do
-		check:SetChecked(raider and raider.use[name] or false)
-		check:SetEnabled(raider ~= nil)
+	local picked = {}
+	for _, name in ipairs(Tracker.ListNames()) do
+		if raider and raider.use[name] then picked[#picked + 1] = name end
 	end
+	frame.lists:SetText(#picked == 0 and "Pick a list" or #picked < 3 and table.concat(picked, " + ")
+		or #picked .. " lists")
+	frame.lists:SetEnabled(raider ~= nil)
 
 	local ready = 0
 	for i, row in ipairs(rows) do
@@ -467,7 +492,8 @@ function UI.Refresh()
 	if not raider then
 		frame.empty:SetText("Log in to your main, type /rnp and tick \"This character raids\".\n\nThen come back here.")
 	elseif #rows == 0 then
-		frame.empty:SetText(next(raider.use) and "This list is empty. Add an item above." or "Tick a list above.")
+		frame.empty:SetText(#picked > 0 and "This list is empty. Add an item above."
+			or "Pick a list above. There is a starter list for every spec.")
 	else
 		frame.empty:SetText("")
 	end

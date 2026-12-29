@@ -60,7 +60,7 @@ The checklist works on any character and tells me, per item, whether I am ready,
 
 ### User Story 4 - Change the list (Priority: P2)
 
-Starter lists are built in (DPS, Tank, Healer, Caster). I pick one or more, change a number, add an item or remove one, in the window.
+There is a starter list for every spec. I pick one or more from a menu and get my own copy, change a number, add an item or remove one, in the window.
 Extended 2026-12-29: "a super simple way to edit this list and add/remove items from the lists".
 
 **Why this priority**: The lists change with raids, but the defaults already work.
@@ -69,11 +69,11 @@ Extended 2026-12-29: "a super simple way to edit this list and add/remove items 
 
 **Acceptance Scenarios**:
 
-1. **Given** both lists are ticked, **When** an item is on both, **Then** the larger number is the target.
-2. **Given** I drag an item onto the window, **When** I drop it, **Then** it joins the ticked lists.
-3. **Given** I set a number to 0, **When** I press Enter, **Then** the item leaves the ticked lists.
-4. **Given** I own none of an item, **When** I type part of its name and pick it, **Then** it joins the ticked lists and I can type its number.
-5. **Given** an item on the list, **When** I click its x, **Then** it leaves the ticked lists, and adding it again restores its number.
+1. **Given** two lists are picked, **When** an item is on both, **Then** the larger number is the target.
+2. **Given** I drag an item onto the window, **When** I drop it, **Then** it joins the lists in use.
+3. **Given** I set a number to 0, **When** I press Enter, **Then** the item leaves the lists in use.
+4. **Given** I own none of an item, **When** I type part of its name and pick it, **Then** it joins the lists in use and I can type its number.
+5. **Given** an item on the list, **When** I click its x, **Then** it leaves the lists in use, and adding it again restores its number.
 6. **Given** an item that is already listed, **When** I add it again, **Then** its number does not change.
 
 ---
@@ -127,7 +127,7 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 
 ### Key Entities
 
-- **Character**: full name, raider or not, ticked lists, bags, bank, letters on the way.
+- **Character**: full name, raider or not, lists in use, bags, bank, letters on the way.
 - **Consumables list**: name (DPS, Tank) and ordered items with a target number.
 - **Letter**: number, contents, time sent, seen in the recipient's mailbox or not.
 
@@ -149,5 +149,5 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - All characters are on one game account and faction, so saved data is shared.
 - What the main has in its own bank counts as held.
 - Buff reminders are out of scope: Shep already uses Nova Consumes Helper for that (decided 2026-12-29).
-- The Healer and Caster starter lists are common choices, not from Shep; users edit them.
+- Starter items come from the 28 class guides on Wowhead (December 2026), first choice per row. Left out: ammo, conjured items, single-fight potions, and buffs that repeat a class buff. The guides give no quantities; the numbers are ours.
 - Out of scope: putting items into a bank, buying, crafting, gold.

@@ -15,7 +15,7 @@ Nothing is moved or mailed until you click. Untick an item to leave it out this 
 - **Counts everything once.** Bags, bank and letters on the way are all included, so a second bank character does not send the same items again.
 - **Shows where things are.** Each row says ready, how many can be sent, which character has it, or how many you still have to buy or craft.
 - **Lists you can edit in seconds.** Type part of a name in the box to add an item, even one you do not own yet. Click a number to change it, click the x to remove an item, or drag an item onto the window.
-- **Starter lists for DPS (melee), Tank, Healer and Caster.** Tick more than one and the larger number counts.
+- **A starter list for every spec**, 28 in all. Pick more than one and the larger number counts. You can also start with an empty list.
 - **Several raiders and several bank characters.** Click the name at the top to switch raider.
 - **Checks each letter before it goes out**, and stops if the attachments do not match the plan.
 
@@ -26,18 +26,18 @@ Nothing is moved or mailed until you click. Untick an item to leave it out this 
 | `/rnp` or `/raidprep` | Show or hide the checklist |
 | `/rnp status` | One line per raider |
 | `/rnp check` | Test that everything the add-on needs is there |
-| `/rnp add <item link or ID> <number> [list name]` | Add or change an item. Without a list name it uses the ticked lists |
+| `/rnp add <item link or ID> <number> [list name]` | Add or change an item. Without a list name it uses the lists you picked |
 | `/rnp stop` | Stop sending or taking out |
 | `/rnp clearmail` | Forget letters on the way to the raider shown |
 | `/rnp forget <full name>` | Forget a character |
-| `/rnp reset confirm` | Put the starter lists back |
+| `/rnp reset confirm` | Undo your changes to starter lists. Lists of your own are kept |
 
 ## Good to know
 
 - Log in once on each character so the add-on knows what it carries. Open its bank once too.
 - It works between characters on the same game account and faction.
 - Soulbound items such as R.O.I.D.S. can be on a list, but they cannot be mailed.
-- The starter lists are a starting point. Change them to fit your raid.
+- The starter lists follow the item choices in the December 2026 class guides on Wowhead. The guides give no quantities, so the numbers are a rough guess for one raid night. Change both to fit your raid. This add-on is not affiliated with Wowhead.
 - The window is in English. Item names appear in your game's language.
 
 Found a problem? Run `/rnp check` and include any line marked FAILED in your report.

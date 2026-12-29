@@ -4,7 +4,7 @@
 - At a banker, one click takes the items your raider needs out of the bank.
 - Add items by typing part of the name, also items you do not own. Remove an item with the x on its row.
 - A changed number is kept when you click elsewhere. Escape puts the old one back.
-- New starter lists for healers and casters. Lists you already have are kept.
+- A starter list for every spec, picked from a menu, and an empty list of your own. Lists you already have are kept.
 - Rumsey Rum is now Rumsey Rum Black Label, also in saved lists.
 
 ## 0.1.2

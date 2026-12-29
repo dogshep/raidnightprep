@@ -48,9 +48,28 @@ local function widget()
 	end })
 end
 
+-- A menu that only remembers what was put in it.
+local menu
+function menu()
+	local root = { items = {}, titles = {} }
+	function root:CreateTitle(text) table.insert(self.titles, text) end
+	function root:CreateCheckbox(text, isSelected, setSelected, data)
+		table.insert(self.items, { text = text, on = function() return isSelected(data) end, click = function() setSelected(data) end })
+	end
+	function root:CreateButton(text)
+		local sub = menu()
+		sub.text = text
+		table.insert(self.items, sub)
+		return sub
+	end
+	function root:find(text) for _, item in ipairs(self.items) do if item.text == text then return item end end end
+	return root
+end
+local function opts_class(m) return m.class or "WARRIOR" end
+
 function Mock.new(opts)
 	local m = setmetatable({
-		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname,
+		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname, class = opts.class,
 		bags = {}, bank = opts.bank or {}, size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 },
 		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {},
 		bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
@@ -142,6 +161,9 @@ function Mock:install(db)
 	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	G.C_GameRules = { IsGameRuleActive = function() return false end }
 	G.UnitNameUnmodified = function() return m.first, m.surname end
+	G.UnitClass = function() return "Warrior", opts_class(m), 1 end
+	G.LOCALIZED_CLASS_NAMES_MALE = { DRUID = "Druid", WARRIOR = "Warrior" }
+	G.MenuUtil = { CreateContextMenu = function(owner, build) m.menu = menu() build(owner, m.menu) end }
 	G.UnitGUID = function() return m.guid end
 	G.UnitFactionGroup = function() return "Horde", "Horde" end
 	G.GetBuildInfo = function() return "1.60.1", "71619", "", 16001 end

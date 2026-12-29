@@ -24,7 +24,7 @@ local function mainDB(held, lists)
 	for id, n in pairs(held or {}) do slot = slot + 1 m:put(0, slot, id, n) end
 	local ns = m:install(nil)
 	ns.me.raider, ns.me.use = true, { DPS = true }
-	if lists then ns.db.lists = lists end
+	ns.db.lists = lists or { DPS = ns.Tracker.Starter("Fury Warrior"), Tank = ns.Tracker.Starter("Protection Warrior") }
 	return ns.db, m, ns
 end
 
@@ -72,7 +72,7 @@ test("sends all it has when that is not enough", function()
 	eq(ns.Tracker.Rows()[1].short, 13)
 end)
 
-test("the full DPS list goes out in several letters in under a minute", function()
+test("a whole starter list goes out in several letters in under a minute", function()
 	local db = mainDB({})
 	local m, ns = banker(db, function(m)
 		local n = 0
@@ -95,7 +95,7 @@ test("the full DPS list goes out in several letters in under a minute", function
 	for _, item in ipairs(db.lists.DPS) do
 		eq(got[item.id], not ns.SOULBOUND[item.id] and item.want or nil, ns.ItemName(item.id))
 	end
-	assert(m.letters > 2, "several letters")
+	assert(m.letters > 1, "several letters")
 end)
 
 test("a second bank toon does not send again", function()
@@ -229,11 +229,14 @@ test("full bags and nothing to free: skips and says why", function()
 end)
 
 test("both lists: the larger number wins", function()
-	local db, m, ns = mainDB({})
+	local db, m, ns = mainDB({}, {
+		DPS = { { id = 18232, want = 2 }, { id = FAP, want = 5 } },
+		Tank = { { id = 18232, want = 1 }, { id = MONGOOSE, want = 20 }, { id = FAP, want = 9 } },
+	})
 	ns.me.use = { DPS = true, Tank = true }
-	local rows, seen = ns.Core.Targets(db.lists, ns.me.use, ns.LIST_NAMES)
-	eq(seen[18232].want, 2, "repair bot")
-	eq(#rows, 23, "items on both lists together")
+	local rows, seen = ns.Core.Targets(db.lists, ns.me.use, ns.Tracker.ListNames())
+	eq(seen[18232].want, 2, "repair bot") eq(seen[FAP].want, 9)
+	eq(#rows, 3, "items on both lists together")
 end)
 
 test("a raider only gives away what it can spare", function()
@@ -350,7 +353,7 @@ test("add box: finds an item nobody owns, adds it, and asks for the number", fun
 	eq(ui.f.add:GetText(), "")
 	local item = ui.db.lists.DPS[2]
 	eq(item.id, 13444) eq(item.want, 20)
-	eq(#ui.db.lists.Tank, 0, "only the ticked list")
+	eq(#ui.db.lists.Tank, 0, "only the list in use")
 	local want = ui.line(13444).want
 	eq(want:HasFocus(), true, "ready to type the number")
 	want:SetText("15")
@@ -403,11 +406,61 @@ test("dragging an item that is listed keeps its number", function()
 	eq(ui.db.lists.DPS[1].want, 7) eq(ui.db.lists.DPS[2].id, FAP)
 end)
 
-test("no list ticked: nothing is added and it says why", function()
+test("no list picked: nothing is added and it says why", function()
 	local ui = editing(only({ MONGOOSE, 7 }), {})
 	ui.type("free action") ui.enter(ui.f.add)
 	eq(#ui.db.lists.DPS, 1)
-	eq(ui.f.status:GetText(), "Tick a list first.")
+	eq(ui.f.status:GetText(), "Pick a list first.")
+end)
+
+test("a new player: picks a spec from the menu and owns the copy", function()
+	local m = Mock.new({ guid = "new", first = "Any", surname = "One", class = "DRUID" })
+	local ns = m:install(nil)
+	eq(next(ns.db.lists), nil, "starts with no lists")
+	ns.UI.Show()
+	local f = ns.UI.frame
+	f.raider.checked = true m:click(f.raider)
+	eq(f.lists:GetText(), "Pick a list")
+	assert(f.empty:GetText():find("Pick a list above"))
+	m:click(f.lists)
+	assert(m.menu:find("Balance Druid"), "own class first")
+	local warrior = m.menu:find("Warrior")
+	assert(warrior and warrior:find("Fury Warrior"), "other classes in submenus")
+	eq(m.menu:find("Druid"), nil)
+	m.menu:find("Balance Druid").click()
+	eq(f.lists:GetText(), "Balance Druid")
+	eq(#ns.Tracker.Rows(), #ns.STARTERS.DRUID[1])
+	ns.Tracker.SetWant(13512, 9, ns.me.use)
+	eq(ns.STARTERS.DRUID[1][1][2], 2, "the starter itself does not change")
+	m:click(f.lists)
+	eq(m.menu.titles[1], "Your lists") eq(m.menu:find("Balance Druid").on(), true)
+	m.menu:find("Balance Druid").click()
+	eq(#ns.Tracker.Rows(), 0)
+	m.menu:find("Balance Druid").click()
+	eq(ns.Tracker.Rows()[1].want, 9, "changes survive")
+	m.menu:find("My own list (empty)").click()
+	eq(f.lists:GetText(), "Balance Druid + My own list")
+	SlashCmdList.RAIDNIGHTPREP("add 19019 3 my own list")
+	eq(ns.db.lists["My own list"][1].want, 3)
+	SlashCmdList.RAIDNIGHTPREP("reset confirm")
+	eq(ns.Tracker.Rows()[1].want, 2) eq(#ns.db.lists["My own list"], 1, "own list kept")
+end)
+
+test("starter lists: 28 specs, known names, no doubles, sensible numbers", function()
+	local _, _, ns = mainDB({})
+	local count = 0
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			count = count + 1
+			local seen = {}
+			for _, item in ipairs(spec) do
+				assert(not seen[item[1]], spec.name .. " twice " .. item[3])
+				seen[item[1]] = true
+				eq(ns.NAMES[item[1]], item[3]) assert(item[2] >= 1 and item[2] <= 20)
+			end
+		end
+	end
+	eq(count, 28)
 end)
 
 test("saved lists from an older version: rum becomes Black Label, the rest is kept", function()
@@ -418,7 +471,7 @@ test("saved lists from an older version: rum becomes Black Label, the rest is ke
 	m:install(db)
 	eq(db.lists.DPS[1].id, 21151) eq(db.lists.DPS[1].want, 12) eq(db.lists.DPS[2].want, 3) eq(#db.lists.DPS, 2)
 	eq(#db.lists.Tank, 1) eq(db.lists.Tank[1].want, 6)
-	eq(#db.lists.Healer > 0 and #db.lists.Caster > 0, true, "new starter lists")
+	eq(#Mock.now.ns.Tracker.ListNames(), 2, "nothing added to them")
 	db.lists.DPS[1].id = 17048 -- put back on purpose
 	Mock.new({ guid = "main", first = "Shep", surname = "Dog" }):install(db)
 	eq(db.lists.DPS[1].id, 17048, "changed once only")
@@ -435,15 +488,15 @@ test("commands: add, remove, reset, check", function()
 	local db, m, ns = mainDB({})
 	local slash = SlashCmdList.RAIDNIGHTPREP
 	slash("add |cnIQ1:|Hitem:13444::::|h[Major Mana Potion]|h|r 15 dps")
-	local _, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.LIST_NAMES)
+	local _, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.Tracker.ListNames())
 	eq(seen[13444].want, 15)
-	_, seen = ns.Core.Targets(db.lists, { Tank = true }, ns.LIST_NAMES)
+	_, seen = ns.Core.Targets(db.lists, { Tank = true }, ns.Tracker.ListNames())
 	eq(seen[13444], nil)
 	slash("add 13444 0")
-	_, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.LIST_NAMES)
+	_, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.Tracker.ListNames())
 	eq(seen[13444], nil)
 	slash("reset") slash("status") slash("help") slash("forget Nobody") slash("nonsense")
-	Mock.names = ns.DEFAULT_NAMES
+	Mock.names = ns.NAMES
 	m.out = {}
 	slash("check")
 	Mock.names = nil

@@ -55,7 +55,8 @@ specs/001-raid-consumes-mailer/
 ```text
 RaidNightPrep/            # the folder that goes into Interface/AddOns
 ├── RaidNightPrep.toc
-├── Lists.lua             # default DPS and Tank lists
+├── Catalogue.lua         # item names for the search box
+├── Lists.lua             # starter list per spec
 ├── Core.lua              # pure logic: targets, shortfall, stack picking
 ├── Tracker.lua           # snapshots and letters on the way
 ├── Sender.lua            # bank to bags; split, attach, verify, mail

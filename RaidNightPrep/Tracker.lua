@@ -29,18 +29,37 @@ local function side()
 	return table.concat(parts, "/")
 end
 
-function Tracker.DefaultLists()
-	local lists = {}
-	for name, items in pairs(ns.DEFAULT_LISTS) do
-		lists[name] = {}
-		for i, item in ipairs(items) do lists[name][i] = { id = item[1], want = item[2] } end
+-- A fresh copy of a starter list, or nil when there is none with that name.
+function Tracker.Starter(name)
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			if spec.name == name then
+				local list = {}
+				for i, item in ipairs(spec) do list[i] = { id = item[1], want = item[2] } end
+				return list
+			end
+		end
 	end
-	return lists
+end
+
+-- Names of the lists the player has, in a fixed order.
+function Tracker.ListNames()
+	local names = {}
+	for name in pairs(ns.db.lists) do names[#names + 1] = name end
+	table.sort(names)
+	return names
+end
+
+-- Pick a list for a raider or drop it. The first pick makes the player's own copy.
+function Tracker.UseList(key, name, on)
+	if on and not ns.db.lists[name] then ns.db.lists[name] = Tracker.Starter(name) or {} end
+	ns.db.chars[key].use[name] = on or nil
+	Tracker.Snapshot()
 end
 
 -- Changes to lists that were saved by an older version.
 local function upgrade(db)
-	if (db.version or 1) < 2 then -- the built-in lists had the plain rum by mistake
+	if (db.version or 1) < 2 then -- the first lists had the plain rum by mistake
 		for _, list in pairs(db.lists) do
 			local has = false
 			for _, item in ipairs(list) do has = has or item.id == 21151 end
@@ -60,15 +79,12 @@ function Tracker.Load()
 	db.nextTag = db.nextTag or 1
 	db.chars = db.chars or {}
 	db.lists = db.lists or {}
-	for name, list in pairs(Tracker.DefaultLists()) do
-		db.lists[name] = db.lists[name] or list -- saved lists are never replaced
-	end
 	upgrade(db)
 	ns.db = db
 
 	local key = UnitGUID("player")
 	local me = db.chars[key] or { bags = {}, bank = {}, mail = {}, use = {} }
-	me.name, me.side = fullName(), side()
+	me.name, me.side, me.class = fullName(), side(), select(2, UnitClass("player"))
 	db.chars[key] = me
 	ns.meKey, ns.me = key, me
 
@@ -231,7 +247,7 @@ end
 function Tracker.Rows()
 	local key = Tracker.Viewed()
 	if not key then return {}, nil end
-	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), ns.LIST_NAMES, ns.SOULBOUND), key
+	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), ns.SOULBOUND), key
 end
 
 -- Lists ------------------------------------------------------------------------------
@@ -240,7 +256,7 @@ end
 function Tracker.SetWant(id, want, use, mustExist)
 	want = math.max(0, math.min(9999, math.floor(want)))
 	for name in pairs(use) do
-		local list, found = ns.db.lists[name], false
+		local list, found = ns.db.lists[name] or {}, false
 		for i = #list, 1, -1 do
 			if list[i].id == id then
 				found = true
@@ -254,7 +270,7 @@ function Tracker.SetWant(id, want, use, mustExist)
 	Tracker.Snapshot()
 end
 
--- Items the add box can find: the catalogue, the built-in lists, and whatever any of
+-- Items the add box can find: the known names, and whatever any of
 -- my characters carries. itemID -> names, the game's own name first.
 function Tracker.Findable()
 	local names = {}
@@ -265,8 +281,7 @@ function Tracker.Findable()
 		end
 		if name and name ~= names[id][1] then table.insert(names[id], name) end
 	end
-	for id, name in pairs(ns.CATALOGUE) do add(id, name) end
-	for id, name in pairs(ns.DEFAULT_NAMES) do add(id, name) end
+	for id, name in pairs(ns.NAMES) do add(id, name) end
 	for _, char in pairs(ns.db.chars) do
 		for id in pairs(char.bags) do add(id) end
 		for id in pairs(char.bank) do add(id) end

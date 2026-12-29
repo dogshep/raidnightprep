@@ -59,7 +59,7 @@ description: "Task list for the raid consumables mailer"
 - [x] T015 `/rnp check`, `status`, `help`, `forget`, `clearmail` in `RaidNightPrep/Main.lua`
 - [x] T016 [P] `README.md`, `LICENSE`
 - [x] T017 Run `tests/run.lua` and install to the AddOns folder
-- [x] T025 Healer and Caster starter lists; CurseForge texts, logo and `CHANGELOG.md`
+- [x] T025 Starter list per spec and the list menu; CurseForge texts, logo and `CHANGELOG.md`
 - [ ] T018 In-game checklist in `quickstart.md` (Shep)
 
 ## Dependencies

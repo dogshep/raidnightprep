@@ -39,3 +39,11 @@ R.O.I.D.S. (8410), Lung Juice Cocktail (8411) and Ground Scorpok Assay (8412): m
 - **Decision**: Treat the character's bank tabs as containers (`Enum.BagIndex.CharacterBankTab_1` to `_9`), and move items with the same pick up, split and place calls as in the bags.
 - **Rationale**: This is how the client's own Forever bank frame does it. It does not touch any window, so replacement bank windows make no difference.
 - **Alternatives considered**: `UseContainerItem`, as a right click would. It always moves a whole stack.
+
+## Starter lists
+- **Decision**: One list per spec, from the class guides on Wowhead (`/forever/guide/classes/<class>/<spec>/enchants-consumables-pve-*`, read 2026-12-29; 28 guides, druid tanks have their own). Only item choices are used, no text.
+- **Rationale**: Shep asked for this, so new players start with something that fits. The guides name items but not amounts.
+- **Alternatives considered**: Detecting the spec from talents. Picking from a menu is one click and cannot guess wrong.
+
+## The list menu
+- **Decision**: `MenuUtil.CreateContextMenu` with checkboxes, the client's own menu.

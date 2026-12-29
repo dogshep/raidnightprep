@@ -5,7 +5,7 @@ local Core = {}
 ns.Core = Core
 
 -- How many of each item a character should have, as an ordered list. When an item
--- is on more than one ticked list the larger number wins.
+-- is on more than one picked list the larger number wins.
 function Core.Targets(lists, use, listNames)
 	local out, seen = {}, {}
 	for _, name in ipairs(listNames) do

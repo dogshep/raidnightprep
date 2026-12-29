@@ -4,7 +4,7 @@ A World of Warcraft: Forever add-on that tops up your main's raid consumables fr
 
 ## Set up once
 1. Copy the `RaidNightPrep` folder into `World of Warcraft\_forever_\Interface\AddOns`.
-2. Log in to your main, type `/rnp`, tick **This character raids** and pick a list: DPS (melee), Tank, Healer or Caster. With more than one, the larger number counts.
+2. Log in to your main, type `/rnp`, tick **This character raids** and pick a list. There is a starter list for every spec. With more than one list, the larger number counts.
 3. Log out normally, so the game saves what your main has.
 
 ## Before a raid
@@ -23,7 +23,9 @@ The checklist works anywhere with `/rnp`: it shows which toon has what, and what
 - **Change**: click a number and type.
 - **Remove**: click the x at the end of the row.
 
-Changes go to the lists that are ticked. The starter lists are only a start: they are yours to edit.
+Changes go to the lists you picked for that raider. Your copy of a starter list is yours to edit, and updates never change it.
+The starter items follow the December 2026 class guides on [Wowhead](https://www.wowhead.com/forever/guides/classes). The
+guides give no quantities, so the numbers are our own.
 
 ## Good to know
 - R.O.I.D.S., Ground Scorpok Assay and Lung Juice Cocktail are soulbound and cannot be mailed.
