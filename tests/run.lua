@@ -573,6 +573,91 @@ test("on the main: says how many each toon has and what is still missing", funct
 	eq(text[ROIDS], "Soulbound, can't be mailed")
 end)
 
+-- Leftovers ---------------------------------------------------------------------------
+
+-- The raider at a mailbox after the raid, with some known bank toons.
+local function afterRaid(items, toons, list)
+	local db = mainDB({}, list or only({ MONGOOSE, 20 }, { FAP, 5 }, { ROIDS, 1 }))
+	for i, name in ipairs(toons) do
+		Mock.new({ guid = "bank" .. i, first = name, surname = "One" }):install(db)
+	end
+	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
+	for i, item in ipairs(items) do m:put(0, i, item[1], item[2]) end
+	local ns = m:install(db)
+	m:mailbox(true)
+	return m, ns, db
+end
+
+test("leftovers: two clicks send everything on the list back, soulbound stays", function()
+	local m, ns, db = afterRaid({ { MONGOOSE, 12 }, { MONGOOSE, 3 }, { FAP, 5 }, { ROIDS, 1 }, { 2589, 9 } }, { "Mule" })
+	assert(not (ns.UI.frame and ns.UI.frame:IsShown()), "does not open by itself")
+	ns.UI.Show()
+	eq(ns.UI.frame.send:GetText(), "2 of 3 ready. Raid over? Send leftovers back")
+	m:click(ns.UI.frame.send) m:click(ns.UI.frame.send)
+	m:run(5)
+	eq(#m.sentTo, 0, "the first click only shows what would go")
+	eq(ns.UI.frame.send:GetText(), "Confirm: send 20 items back to Mule One")
+	send(m, ns)
+	eq(m.sentTo[1].to, "Mule One")
+	eq(m.sentTo[1].items[MONGOOSE], 15) eq(m.sentTo[1].items[FAP], 5)
+	eq(m:total(ROIDS), 1) eq(m:total(2589), 9, "not on the list, stays")
+	-- The raider is short again, but nothing has to be bought.
+	local row = ns.Tracker.Rows()[1]
+	eq(row.short, 20) eq(row.others[1].count, 15) eq(row.need, 5) eq(row.buy, 5)
+	eq(ns.Tracker.Rows()[2].buy, 0)
+	-- The bank toon collects it: counted once, before and after.
+	local bank = Mock.new({ guid = "bank1", first = "Mule", surname = "One" })
+	bank.inbox = { { subject = m.sentTo[1].subject, items = m.sentTo[1].items } }
+	local bns = bank:install(db)
+	eq(bns.Tracker.Rows()[1].post, 15) eq(bns.Tracker.Rows()[1].need, 5)
+	bank:mailbox(true)
+	eq(bns.Tracker.Rows()[1].post, 15)
+	bank:takeAll()
+	eq(bns.Tracker.Rows()[1].post, 0) eq(bns.Tracker.Rows()[1].send, 15) eq(bns.Tracker.Rows()[1].need, 5)
+end)
+
+test("leftovers: unticked items are kept, and cancel goes back to the checklist", function()
+	local m, ns = afterRaid({ { MONGOOSE, 12 }, { FAP, 5 } }, { "Mule" })
+	ns.UI.Show()
+	m:click(ns.UI.frame.send)
+	for _, f in ipairs(m.frames) do
+		if f.row and f.remove and f.row.id == FAP then f.check.checked = false m:click(f.check) end
+	end
+	eq(ns.UI.frame.send:GetText(), "Confirm: send 12 items back to Mule One")
+	m:click(ns.UI.frame.who)
+	eq(ns.UI.frame.send:GetText(), "1 of 3 ready. Raid over? Send leftovers back")
+	m:click(ns.UI.frame.send)
+	eq(ns.UI.frame.send:GetText(), "Confirm: send 17 items back to Mule One", "ticks start fresh")
+	m:mailbox(false)
+	eq(ns.UI.frame.send:GetText(), "1 of 3 ready", "leaving the mailbox ends it")
+end)
+
+test("leftovers: several bank toons, the pick is remembered", function()
+	local m, ns, db = afterRaid({ { FAP, 5 } }, { "Mule", "Vault" })
+	SlashCmdList.RAIDNIGHTPREP("back")
+	eq(ns.UI.frame.send:GetText(), "Pick a bank toon first") eq(ns.UI.frame.send.enabled, false)
+	send(m, ns)
+	eq(#m.sentTo, 0)
+	m:click(ns.UI.frame.lists)
+	eq(#m.menu.items, 2)
+	m.menu:find("Vault One").click()
+	eq(ns.UI.frame.lists:GetText(), "To: Vault One")
+	send(m, ns)
+	eq(m.sentTo[1].to, "Vault One")
+	eq(db.bankToon, "bank2")
+	db.chars.bank2.raider = true
+	eq(ns.Tracker.BankToon(), "bank1", "a raider is no bank toon")
+end)
+
+test("leftovers: no bank toon known, or not at a mailbox", function()
+	local m, ns = afterRaid({ { FAP, 5 } }, {})
+	SlashCmdList.RAIDNIGHTPREP("back")
+	eq(ns.UI.frame.send:GetText(), "Log in to your bank toon once first")
+	m:mailbox(false)
+	SlashCmdList.RAIDNIGHTPREP("back")
+	eq(ns.UI.frame.send:GetText(), "1 of 3 ready")
+end)
+
 -- Auction house ----------------------------------------------------------------------
 
 -- A character at the auction house. `list` as for only(), `market` as in the mock.

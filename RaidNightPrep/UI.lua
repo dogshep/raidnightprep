@@ -11,6 +11,7 @@ local MATCHES = 8 -- most suggestions the add box shows
 local EMPTY_LIST = "My own list"
 local frame
 local lines = {}
+local returning = false -- since when the player is choosing what goes back to the bank toon
 local skip = {} -- itemID -> true when unticked, until the window closes
 
 function ns.ItemName(id)
@@ -34,7 +35,15 @@ local function buyText(row)
 	return text .. (count < row.buy and GREY .. ", only " .. count .. " for|r " or ": ") .. GetMoneyString(total)
 end
 
+local function backText(row)
+	if row.back == 0 then
+		return GREY .. (row.soulbound and "Soulbound, stays here" or "Nothing to send back") .. "|r"
+	end
+	return skip[row.id] and GREY .. "Not ticked, keep " .. row.back .. "|r" or YELLOW .. "Send back " .. row.back .. "|r"
+end
+
 local function statusText(row)
+	if returning then return backText(row) end
 	if ns.auctionOpen and row.buy > 0 then return buyText(row) end
 	if row.short == 0 then
 		if row.held >= row.want then return GREEN .. "Ready|r" end
@@ -383,8 +392,26 @@ local function listMenu(_, root)
 	if not ns.db.lists[EMPTY_LIST] then root:CreateCheckbox(EMPTY_LIST .. " (empty)", used, toggle, EMPTY_LIST) end
 end
 
+-- Which character gets the leftovers.
+local function bankToonMenu(_, root)
+	root:CreateTitle("Send leftovers to")
+	for _, key in ipairs(Tracker.BankToons()) do
+		root:CreateCheckbox(ns.db.chars[key].name, function(k) return Tracker.BankToon() == k end, function(k)
+			ns.db.bankToon = k
+			ns.Changed()
+		end, key)
+	end
+end
+
+local function setReturning(on)
+	returning = on and GetTime() -- a double click must not confirm by accident
+	wipe(skip)
+	if on then say("Untick what you want to keep.") else say("") end
+end
+
 local function setRaider(on)
 	finishEdit()
+	setReturning(false)
 	ns.me.raider = on
 	ns.viewKey = nil
 	say("")
@@ -486,7 +513,22 @@ local function onSend()
 		return
 	end
 	local rows, key = Tracker.Rows()
-	if not key or key == ns.meKey then return end
+	if not key then return end
+	if key == ns.meKey then
+		if not ns.mailOpen then return end
+		if not returning then
+			setReturning(true)
+			ns.Changed()
+			return
+		end
+		local back, to = {}, Tracker.BankToon()
+		for i, row in ipairs((movable(rows, "back"))) do back[i] = { id = row.id, send = row.back } end
+		if to and #back > 0 and GetTime() - returning > 0.5 then
+			setReturning(false)
+			Sender.Start(to, back)
+		end
+		return
+	end
 	if ns.bankOpen then
 		Sender.Withdraw((movable(rows, "here")))
 	else
@@ -516,7 +558,7 @@ local function create()
 	frame:SetScript("OnHide", function()
 		finishEdit()
 		Buyer.Stop()
-		wipe(skip)
+		setReturning(false)
 	end)
 	table.insert(UISpecialFrames, "RaidNightPrepFrame") -- Escape closes it
 
@@ -531,7 +573,7 @@ local function create()
 		if Sender.Running() then return end
 		finishEdit()
 		Buyer.Stop()
-		Tracker.NextRaider()
+		if returning then setReturning(false) else Tracker.NextRaider() end
 		ns.Changed()
 	end)
 
@@ -546,7 +588,9 @@ local function create()
 	frame.lists = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 	frame.lists:SetSize(270, 22)
 	frame.lists:SetPoint("TOPLEFT", 14, -55)
-	frame.lists:SetScript("OnClick", function(self) MenuUtil.CreateContextMenu(self, listMenu) end)
+	frame.lists:SetScript("OnClick", function(self)
+		MenuUtil.CreateContextMenu(self, returning and bankToonMenu or listMenu)
+	end)
 
 	makeAddBox()
 
@@ -591,6 +635,14 @@ function UI.Refresh()
 		or #picked .. " lists")
 	frame.lists:SetEnabled(raider ~= nil)
 
+	local bankToon = Tracker.BankToon()
+	if returning then
+		frame.who:SetText("Cancel, show the checklist")
+		frame.who:SetEnabled(true)
+		frame.lists:SetText(bankToon and "To: " .. ns.db.chars[bankToon].name or "Pick a bank toon")
+		frame.lists:SetEnabled(#Tracker.BankToons() > 0)
+	end
+
 	local ready = 0
 	for i, row in ipairs(rows) do
 		local line = lines[i] or makeLine(frame.content, i)
@@ -601,7 +653,11 @@ function UI.Refresh()
 		line.held:SetText(row.held)
 		if not line.want:HasFocus() then line.want:SetText(row.want) end
 		line.status:SetText(statusText(row))
-		line.check:SetShown(row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0))
+		if returning then
+			line.check:SetShown(row.back > 0)
+		else
+			line.check:SetShown(row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0))
+		end
 		line.check:SetChecked(not skip[row.id])
 		if row.short == 0 then ready = ready + 1 end
 		line:Show()
@@ -630,6 +686,19 @@ function UI.Refresh()
 		hint = Buyer.note ~= "" and Buyer.note or about
 	elseif Sender.Running() then
 		frame.send:SetText("Stop")
+		frame.send:SetEnabled(true)
+	elseif returning then
+		local _, leftovers, kept = movable(rows, "back")
+		if leftovers == 0 then
+			frame.send:SetText(kept and "Tick an item to send it back" or "Nothing to send back")
+		elseif not bankToon then
+			frame.send:SetText(#Tracker.BankToons() > 0 and "Pick a bank toon first" or "Log in to your bank toon once first")
+		else
+			frame.send:SetText(("Confirm: send %d items back to %s"):format(leftovers, ns.db.chars[bankToon].name))
+		end
+		frame.send:SetEnabled(leftovers > 0 and bankToon ~= nil)
+	elseif raider and key == ns.meKey and ns.mailOpen and select(2, movable(rows, "back")) > 0 then
+		frame.send:SetText(("%d of %d ready. Raid over? Send leftovers back"):format(ready, #rows))
 		frame.send:SetEnabled(true)
 	elseif not raider or key == ns.meKey then
 		frame.send:SetText(raider and ("%d of %d ready"):format(ready, #rows) or "Nothing to do yet")
@@ -675,7 +744,17 @@ function UI.OnArrive(what)
 	end
 end
 
+-- Straight to choosing what goes back.
+function UI.SendBack()
+	ns.viewKey = nil
+	UI.Show()
+	if Sender.Running() then return end
+	setReturning(true)
+	ns.Changed()
+end
+
 function UI.OnLeave()
+	if returning then setReturning(false) end
 	if UI.openedItself and frame then frame:Hide() end
 	UI.openedItself = nil
 	UI.Refresh()

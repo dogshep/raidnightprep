@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0
+- After a raid, send leftover consumables back to a bank character. At a mailbox on your raider, type `/rnp back` or use the button on the checklist, untick what you want to keep, and confirm.
+
 ## 0.3.2
 - Items that are sold one auction at a time, such as Field Repair Bot 74A, can be bought too. Each one is confirmed on its own.
 

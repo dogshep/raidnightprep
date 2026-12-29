@@ -8,6 +8,7 @@ You keep a list of flasks, elixirs and potions that your raider should have. Bef
 2. **At a banker**, on a bank character: if its bank holds something your raider is short of, the checklist opens. One click moves exactly that into your bags.
 3. **At a mailbox**: one click mails exactly the difference, splitting stacks and using as many letters as it takes.
 4. **At the auction house**, on any character: click to check prices, click to buy the next missing item, then confirm its final price.
+5. **After the raid**, at a mailbox on your raider: type `/rnp back`, untick what you want to keep, and confirm. The leftovers go back to the bank character you picked.
 
 Nothing is moved, mailed or bought until you click. Untick an item to leave it out this time.
 
@@ -30,6 +31,7 @@ Nothing is moved, mailed or bought until you click. Untick an item to leave it o
 | `/rnp status` | One line per raider |
 | `/rnp check` | Test that everything the add-on needs is there |
 | `/rnp add <item link or ID> <number> [list name]` | Add or change an item. Without a list name it uses the lists you picked |
+| `/rnp back` | At a mailbox on your raider, send leftovers back to your bank character |
 | `/rnp stop` | Stop sending or taking out |
 | `/rnp clearmail` | Forget letters and purchases on the way to the raider shown |
 | `/rnp forget <full name>` | Forget a character |
