@@ -274,5 +274,20 @@ test("commands: add, remove, reset, check", function()
 	assert(not table.concat(m.out, "\n"):find("FAILED"), table.concat(m.out, "\n"))
 end)
 
+test("on the main: says how many each toon has and what is still missing", function()
+	local db = mainDB({}, only({ MONGOOSE, 20 }, { FAP, 5 }, { ROIDS, 1 }))
+	banker(db, function(m) m:put(0, 1, MONGOOSE, 8) m:put(0, 2, FAP, 9) end, { first = "Shep" })
+	local main = Mock.new({ guid = "main", first = "Dog", surname = "Shep" })
+	local ns = main:install(db)
+	ns.UI.Show()
+	local text = {}
+	for _, f in ipairs(main.frames) do
+		if f.row then text[f.row.id] = f.status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+	end
+	eq(text[MONGOOSE], "8 on Shep One, get 12 more")
+	eq(text[FAP], "9 on Shep One")
+	eq(text[ROIDS], "Soulbound, can't be mailed")
+end)
+
 realPrint(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

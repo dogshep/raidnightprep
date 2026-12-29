@@ -5,7 +5,8 @@ local Core, Tracker, Sender = ns.Core, ns.Tracker, ns.Sender
 local UI = {}
 ns.UI = UI
 
-local WIDTH, ROW, VISIBLE = 460, 22, 20
+local WIDTH, ROW, VISIBLE = 590, 22, 20
+local STATUS_X = 298 -- the status column takes the rest of the row
 local frame
 local lines = {}
 local skip = {} -- itemID -> true when unticked, until the window closes
@@ -24,14 +25,20 @@ local function statusText(row)
 		if row.held >= row.want then return GREEN .. "Ready|r" end
 		return BLUE .. row.mail .. " in the mail|r"
 	end
-	if row.soulbound then return GREY .. "Soulbound, get it yourself|r" end
+	if row.soulbound then return GREY .. "Soulbound, can't be mailed|r" end
 	if row.send > 0 then
 		local text = YELLOW .. "Send " .. row.send .. "|r"
 		if row.send < row.short then text = text .. GREY .. " of " .. row.short .. "|r" end
 		return text
 	end
 	if row.here > 0 then return ORANGE .. row.here .. " in this bank|r" end
-	if row.others[1] then return ORANGE .. row.others[1].name .. " has " .. row.others[1].count .. "|r" end
+	local other = row.others[1]
+	if other then
+		-- Amount first, so the part that matters survives a very long name.
+		local text = ORANGE .. other.count .. " on " .. other.name .. "|r"
+		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
+		return text
+	end
 	return RED .. "Get " .. row.need .. " more|r"
 end
 
@@ -120,8 +127,8 @@ local function makeLine(parent, index)
 	end)
 
 	line.status = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	line.status:SetPoint("LEFT", 298, 0)
-	line.status:SetWidth(112)
+	line.status:SetPoint("LEFT", STATUS_X, 0)
+	line.status:SetWidth(WIDTH - 50 - STATUS_X)
 	line.status:SetJustifyH("LEFT")
 	line.status:SetWordWrap(false)
 	return line
