@@ -137,7 +137,12 @@ function Mock:install(db)
 	G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 	G.print = function(s) table.insert(m.out, s) end
 	G.UISpecialFrames, G.SlashCmdList = {}, {}
-	G.GameTooltip, G.GameTooltip_Hide = widget(), function() end
+	local tip = widget()
+	function tip:SetOwner(owner) self.owner, self.item = owner, nil end
+	function tip:IsOwned(owner) return self.owner == owner end
+	function tip:SetItemByID(id) self.item = id end
+	function tip:Hide() self.owner, self.item = nil, nil end
+	G.GameTooltip, G.GameTooltip_Hide = tip, function() tip:Hide() end
 	G.UIParent, G.SendMailFrame = widget(), widget()
 	SendMailFrame.shown = false
 	G.CreateFrame = function()

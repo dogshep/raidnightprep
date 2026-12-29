@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2
+- Search results show the item tooltip when the mouse is over them.
+
 ## 0.2.1
 - Fixed: clicking a search result did nothing.
 - An added item starts at its usual number from the starter lists.

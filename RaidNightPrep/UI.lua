@@ -156,6 +156,13 @@ local function matches(text)
 	return Core.Search(Tracker.Findable(), text, MATCHES)
 end
 
+local function matchTooltip(button)
+	if not button.id then return GameTooltip:Hide() end
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	GameTooltip:SetItemByID(button.id)
+	GameTooltip:Show()
+end
+
 local function showMatches()
 	local list, text = frame.matches, frame.add:GetText()
 	local found = matches(text)
@@ -170,6 +177,8 @@ local function showMatches()
 			button.text:SetText(GREY .. "Not found. Drag it here, or type its item ID.|r")
 		end
 		button:SetShown(item ~= nil or i == 1)
+		-- Typing on can put another item under the mouse.
+		if GameTooltip:IsOwned(button) then matchTooltip(button) end
 	end
 	list:SetHeight(math.max(1, #found) * ROW + 8)
 	list:SetShown(text:find("%S") ~= nil and frame.add:HasFocus())
@@ -222,6 +231,8 @@ local function makeAddBox()
 		button.text:SetJustifyH("LEFT")
 		button.text:SetWordWrap(false)
 		button:SetScript("OnClick", function(self) pick(self.id) end)
+		button:SetScript("OnEnter", matchTooltip)
+		button:SetScript("OnLeave", GameTooltip_Hide)
 		list.buttons[i] = button
 	end
 	list:Hide()
