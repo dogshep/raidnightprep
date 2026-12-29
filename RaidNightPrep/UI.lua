@@ -272,8 +272,6 @@ local function makeLine(parent, index)
 	line.check:SetPoint("LEFT", 0, 0)
 	line.check:SetScript("OnClick", function(self)
 		skip[line.row.id] = not self:GetChecked() or nil
-		local order = Buyer.Order()
-		if order and order.id == line.row.id then Buyer.Stop() end
 		ns.Changed()
 	end)
 
@@ -415,6 +413,13 @@ local function movable(rows, what)
 	return out, items, unticked
 end
 
+-- A purchase only stands as long as the checklist asks for it.
+local function reviewPurchase(rows)
+	local wanted = {}
+	for _, row in ipairs((movable(rows, "buy"))) do wanted[row.id] = row.buy end
+	Buyer.Review(wanted)
+end
+
 -- The auction house step: what the button says, whether it works, and what it does.
 local function buyStep(rows)
 	local state = Buyer.State()
@@ -422,6 +427,8 @@ local function buyStep(rows)
 		return ("Checking prices, %d of %d. Click to stop"):format(Buyer.Progress()), true, Buyer.Stop
 	elseif state == "quoting" then
 		return "Asking for the final price...", false
+	elseif state == "settling" then
+		return "One moment...", false
 	elseif state == "buying" then
 		return "Buying...", false
 	elseif state == "quoted" then
@@ -439,13 +446,13 @@ local function buyStep(rows)
 	local unpriced, sum, best, dear = {}, 0, nil, nil
 	for _, row in ipairs(wanted) do
 		local offer = Buyer.Offer(row.id)
-		if not offer then
+		if not offer or (offer.more and row.buy > offer.need) then
 			unpriced[#unpriced + 1] = row
 		else
 			local count, total = Core.Cost(offer.tiers, row.buy)
 			sum = sum + total
 			if count > 0 then
-				local choice = { id = row.id, count = count, total = total }
+				local choice = { id = row.id, count = count, total = total, wanted = row.buy }
 				if total <= GetMoney() then best = best or choice else dear = dear or choice end
 			end
 		end
@@ -458,7 +465,7 @@ local function buyStep(rows)
 	if next then
 		local text = ("%d %s for %s"):format(next.count, ns.ItemName(next.id), GetMoneyString(next.total))
 		if not best then return "Not enough gold: " .. text, false end
-		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count) end,
+		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count, next.wanted) end,
 			("Everything ticked costs about %s. Untick what you do not want."):format(GetMoneyString(sum))
 	end
 	if #wanted > 0 then return "None for sale. Check again", true, function() Buyer.Check(wanted) end end
@@ -468,7 +475,9 @@ end
 local function onSend()
 	finishEdit()
 	if ns.auctionOpen then
-		local _, _, act = buyStep((Tracker.Rows()))
+		local rows = Tracker.Rows()
+		reviewPurchase(rows)
+		local _, _, act = buyStep(rows)
 		if act then act() end
 		return
 	end
@@ -569,6 +578,7 @@ function UI.Refresh()
 	local rows, key = Tracker.Rows()
 	local raider = key and ns.db.chars[key]
 	local many = #Tracker.Raiders() > 1
+	if ns.auctionOpen then reviewPurchase(rows) end
 
 	frame.raider:SetChecked(ns.me.raider or false)
 	frame.who:SetText(raider and ((key == ns.meKey and "Checklist for " or "Send to ") .. raider.name) or "No raider yet")

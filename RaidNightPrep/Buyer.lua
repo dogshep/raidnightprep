@@ -16,6 +16,7 @@ local offers = {}
 local unsure = {} -- items with a purchase that got no answer: not offered again this visit
 local search -- the running price check: { ids =, at =, asked =, deadline = }
 local order -- the running purchase: { id =, count =, expected =, total =, state =, deadline = }
+local settling -- until when a dropped question may still be answered, or nil
 local ticker
 
 local function say(text)
@@ -24,7 +25,7 @@ local function say(text)
 end
 
 function Buyer.State()
-	return order and order.state or search and "checking" or nil
+	return order and order.state or search and "checking" or settling and "settling" or nil
 end
 
 function Buyer.Order() return order end
@@ -62,7 +63,8 @@ local function readResults(id)
 		C_AuctionHouse.RequestMoreCommoditySearchResults(id)
 		return
 	end
-	priced({ tiers = tiers })
+	-- With `more`, a larger number than `need` takes a new look.
+	priced({ tiers = tiers, need = search.need[id], more = not C_AuctionHouse.HasFullCommoditySearchResults(id) })
 end
 
 local function searchStep()
@@ -86,8 +88,11 @@ end
 
 -- Purchases -------------------------------------------------------------------------
 
-local function endOrder(text)
+local function endOrder(text, answered)
 	local quote = order.state ~= "buying"
+	-- The game's answer does not say which item it is about. Asking about the next one
+	-- waits for it, so that one never gets the price of this one.
+	if order.state == "quoting" and not answered then settling = GetTime() + 3 end
 	order = nil
 	if quote then C_AuctionHouse.CancelCommoditiesPurchase() end
 	say(text)
@@ -113,7 +118,11 @@ end
 
 local function step()
 	if order then orderStep() elseif search then searchStep() end
-	if ticker and not order and not search then
+	if settling and GetTime() > settling then
+		settling = nil
+		ns.Changed()
+	end
+	if ticker and not order and not search and not settling then
 		ticker:Cancel()
 		ticker = nil
 	end
@@ -126,7 +135,7 @@ end
 
 -- rows: { { id =, buy = } }
 function Buyer.Check(rows)
-	if not ns.auctionOpen or order or search or #rows == 0 then return end
+	if not ns.auctionOpen or Buyer.State() or #rows == 0 then return end
 	search = { ids = {}, need = {}, at = 1 }
 	for i, row in ipairs(rows) do
 		search.ids[i], search.need[row.id] = row.id, row.buy
@@ -135,11 +144,12 @@ function Buyer.Check(rows)
 	start()
 end
 
--- First click. The game answers with the final price.
-function Buyer.Ask(id, count)
-	if not ns.auctionOpen or order or search or count < 1 then return end
+-- First click. The game answers with the final price. `wanted` is what the checklist asks
+-- for, which can be more than the `count` that is for sale.
+function Buyer.Ask(id, count, wanted)
+	if not ns.auctionOpen or Buyer.State() or count < 1 then return end
 	local _, total = Core.Cost(offers[id].tiers, count)
-	order = { id = id, count = count, expected = total, state = "quoting", deadline = GetTime() + ANSWER }
+	order = { id = id, count = count, wanted = wanted, expected = total, state = "quoting", deadline = GetTime() + ANSWER }
 	Buyer.note = ""
 	C_AuctionHouse.StartCommoditiesPurchase(id, count)
 	start()
@@ -161,6 +171,26 @@ function Buyer.Stop()
 		say("Stopped.")
 	end
 	if order and order.state ~= "buying" then endOrder("") end
+end
+
+-- The checklist changed. `wanted` is itemID -> number, for the ticked items that have to be
+-- bought. A purchase that no longer fits it is dropped, unless it was already confirmed.
+function Buyer.Review(wanted)
+	if order and order.state ~= "buying" and wanted[order.id] ~= order.wanted then
+		endOrder(("Cancelled buying %s, because the list changed."):format(ns.ItemName(order.id)))
+	end
+	if search then
+		for i = #search.ids, search.at, -1 do
+			local id = search.ids[i]
+			if not wanted[id] then
+				table.remove(search.ids, i)
+				if i == search.at then search.asked, search.received, search.deadline = nil, nil, nil end
+			else
+				search.need[id] = wanted[id]
+			end
+		end
+		if search.at > #search.ids then endSearch() end
+	end
 end
 
 function Buyer.Opened()
@@ -200,7 +230,11 @@ function Buyer.OnEvent(event, a, b)
 			search.received, search.deadline = true, GetTime() + 1
 		end
 	elseif not order then
-		return
+		if settling and (event == "COMMODITY_PRICE_UPDATED" or event == "COMMODITY_PRICE_UNAVAILABLE") then
+			settling = nil
+			C_AuctionHouse.CancelCommoditiesPurchase()
+			ns.Changed()
+		end
 	elseif event == "COMMODITY_PRICE_UPDATED" then
 		if order.state ~= "buying" then quoted(b) end
 	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
@@ -213,14 +247,14 @@ function Buyer.OnEvent(event, a, b)
 		endOrder(text)
 	elseif event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
 		offers[order.id] = nil
-		endOrder("That did not go through, somebody may have been faster. Check the price again.")
+		endOrder("That did not go through, somebody may have been faster. Check the price again.", true)
 	elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
 		-- Could be about something else, so a confirmed purchase gets a moment to answer.
 		if order.state == "buying" then
 			order.deadline = math.min(order.deadline, GetTime() + 2)
 		else
 			offers[order.id] = nil
-			endOrder("The auction house refused. Check the price again.")
+			endOrder("The auction house refused. Check the price again.", true)
 		end
 	end
 end

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Fixed: an item that was removed while its purchase waited for a confirm could still be bought. Removing or unticking an item, changing its number or switching lists now cancels its purchase.
+
 ## 0.3.0
 - At the auction house, buy exactly what your raider is still missing. It checks prices first, and every purchase shows its final price before you confirm it.
 - Bought items count as in the mail until you take them out.

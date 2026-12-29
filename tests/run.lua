@@ -672,6 +672,66 @@ test("auction house: unticking, closing and waiting too long all drop the price"
 	ah.says("Buy 5 Free Action Potion for 35c") eq(ah.m.spent, 0)
 end)
 
+test("auction house: any change to the item drops its unconfirmed purchase", function()
+	local changes = {
+		remove = function(ah) ah.m:click(ah.line(FAP).remove) end,
+		untick = function(ah) local c = ah.line(FAP).check c.checked = false ah.m:click(c) end,
+		number = function(ah) ah.line(FAP).want:SetFocus() ah.line(FAP).want:SetText("9") ah.line(FAP).want:ClearFocus() end,
+		list = function(ah)
+			ah.m:click(ah.ns.UI.frame.lists)
+			ah.m.menu:find("DPS").click()
+		end,
+		raider = function(ah) ah.ns.me.raider = false ah.ns.Changed() end,
+	}
+	for name, change in pairs(changes) do
+		for _, pause in ipairs({ 0.05, 3 }) do -- while the price is asked, and once it is there
+			local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+			ah.click() ah.click(pause)
+			eq(ah.ns.Buyer.Order().id, FAP, name)
+			change(ah)
+			eq(ah.ns.Buyer.Order(), nil, name)
+			ah.m:run(1)
+			eq(ah.ns.Buyer.Order(), nil, name .. ", late price")
+			ah.m:click(ah.button) ah.m:run(1)
+			eq(ah.m.spent, 0, name)
+		end
+	end
+end)
+
+test("auction house: the price of a dropped item is never shown for the next one", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+	ah.click() ah.click(0.05)
+	ah.m:click(ah.line(FAP).remove)
+	ah.says("One moment...")
+	ah.click(0.05)
+	eq(ah.m.asks, 1, "waits for the old answer")
+	ah.m:run(1)
+	ah.says("Buy 2 Elixir of the Mongoose for 6c")
+	ah.click()
+	ah.says("Confirm: buy 2 Elixir of the Mongoose for 6c")
+	ah.click()
+	eq(ah.m.spent, 6)
+end)
+
+test("auction house: changing another item leaves the purchase alone", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+	ah.click() ah.click()
+	ah.m:click(ah.line(MONGOOSE).remove)
+	ah.click()
+	eq(ah.m.spent, 35)
+end)
+
+test("auction house: removing an item takes it out of the price check", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }, { 13444, 5 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } }, [13444] = { { 1, 9 } } })
+	ah.click(0.15)
+	ah.m:click(ah.line(FAP).remove) -- the one being looked up
+	ah.m:click(ah.line(MONGOOSE).remove) -- one still to come
+	ah.m:run(5)
+	eq(ah.ns.Buyer.State(), nil)
+	eq(ah.ns.Buyer.Offer(FAP), nil) eq(ah.ns.Buyer.Offer(MONGOOSE), nil)
+	ah.says("Buy 5 Major Mana Potion for 5c")
+end)
+
 test("auction house: few for sale, my own auctions, none for sale, not by the piece", function()
 	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }, { 13444, 5 }), {
 		[MONGOOSE] = { { 10, 3, 3 }, { 12, 4 } },

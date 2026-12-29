@@ -126,6 +126,7 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - **FR-015**: A new raider MUST start on the starter list of the talent tree with the most points. When that is not clear, the user picks. A raider that has lists keeps them.
 - **FR-016**: At the auction house, System MUST offer to buy exactly what no character has, after a price check the user starts.
 - **FR-017**: System MUST show the final price of each purchase and MUST NOT spend gold without a separate click on it.
+- **FR-019**: System MUST drop an unconfirmed purchase as soon as the checklist no longer asks for exactly that item and number.
 - **FR-018**: System MUST count a purchase as in the mail until it is taken out, and MUST NOT offer an item again after a purchase without an answer.
 - **FR-014**: The add-on MUST NOT contain anything specific to one player. Updates MUST keep lists the user has saved.
 
