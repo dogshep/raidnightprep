@@ -44,11 +44,24 @@ description: "Task list for the raid consumables mailer"
 
 - [x] T014 [US4] Edit numbers, drag to add, 0 to remove, `/rnp add` and `/rnp reset` in `RaidNightPrep/UI.lua` and `RaidNightPrep/Main.lua`
 
-## Phase 7: Polish
+- [x] T022 [US4] Name catalogue in `RaidNightPrep/Catalogue.lua` and search in `RaidNightPrep/Core.lua`
+- [x] T023 [US4] Add box with suggestions and an x per row in `RaidNightPrep/UI.lua`
+- [x] T024 [US4] Black Label in the lists, and upgrade of saved lists in `RaidNightPrep/Tracker.lua`
+
+## Phase 7: User Story 5 - Take items out of the bank (P2)
+
+- [x] T019 [US5] Tests for exact amounts, full bags and a closed bank in `tests/run.lua`
+- [x] T020 [US5] Move from bank to bags in `RaidNightPrep/Sender.lua`
+- [x] T021 [US5] Open at a bank and switch the button in `RaidNightPrep/UI.lua`
+
+## Phase 8: Polish
 
 - [x] T015 `/rnp check`, `status`, `help`, `forget`, `clearmail` in `RaidNightPrep/Main.lua`
 - [x] T016 [P] `README.md`, `LICENSE`
 - [x] T017 Run `tests/run.lua` and install to the AddOns folder
+- [x] T025 Starter list per spec and the list menu; CurseForge texts, logo and `CHANGELOG.md`
+- [x] T026 Starter list from talents in `RaidNightPrep/Core.lua` and `RaidNightPrep/Tracker.lua`
+- [x] T027 Auction house step in `RaidNightPrep/Buyer.lua`, purchases in the mail in `RaidNightPrep/Tracker.lua`
 - [ ] T018 In-game checklist in `quickstart.md` (Shep)
 
 ## Dependencies

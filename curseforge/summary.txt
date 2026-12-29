@@ -1,0 +1,1 @@
+Tops up your main's raid consumables from your bank characters: it does the math, empties the bank, mails exactly what is missing, and helps you buy the rest at the auction house.

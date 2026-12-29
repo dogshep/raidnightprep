@@ -31,4 +31,4 @@
 
 ## Notes
 
-- List shorthand (Firewater, Chili, Rumsey Rum, Tank marks) was resolved by assumption. Shep to confirm.
+- List shorthand (Firewater, Chili, Rumsey Rum, Tank marks) was resolved by assumption. Rumsey Rum confirmed as Black Label; Shep to confirm the rest.

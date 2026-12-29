@@ -24,7 +24,7 @@ local function mainDB(held, lists)
 	for id, n in pairs(held or {}) do slot = slot + 1 m:put(0, slot, id, n) end
 	local ns = m:install(nil)
 	ns.me.raider, ns.me.use = true, { DPS = true }
-	if lists then ns.db.lists = lists end
+	ns.db.lists = lists or { DPS = ns.Tracker.Starter("Fury Warrior"), Tank = ns.Tracker.Starter("Protection Warrior") }
 	return ns.db, m, ns
 end
 
@@ -72,7 +72,7 @@ test("sends all it has when that is not enough", function()
 	eq(ns.Tracker.Rows()[1].short, 13)
 end)
 
-test("the full DPS list goes out in several letters in under a minute", function()
+test("a whole starter list goes out in several letters in under a minute", function()
 	local db = mainDB({})
 	local m, ns = banker(db, function(m)
 		local n = 0
@@ -95,7 +95,7 @@ test("the full DPS list goes out in several letters in under a minute", function
 	for _, item in ipairs(db.lists.DPS) do
 		eq(got[item.id], not ns.SOULBOUND[item.id] and item.want or nil, ns.ItemName(item.id))
 	end
-	assert(m.letters > 2, "several letters")
+	assert(m.letters > 1, "several letters")
 end)
 
 test("a second bank toon does not send again", function()
@@ -167,7 +167,7 @@ test("an unticked item stays", function()
 	eq(ns.UI.frame.send:GetText(), "Send 20 items to Shep Dog")
 	send(m, ns)
 	eq(m:total(FAP), 5)
-	eq(ns.UI.frame.send:GetText(), "Tick an item to send it")
+	eq(ns.UI.frame.send:GetText(), "Tick an item to move it")
 end)
 
 test("closing the mailbox stops the send", function()
@@ -229,11 +229,14 @@ test("full bags and nothing to free: skips and says why", function()
 end)
 
 test("both lists: the larger number wins", function()
-	local db, m, ns = mainDB({})
+	local db, m, ns = mainDB({}, {
+		DPS = { { id = 18232, want = 2 }, { id = FAP, want = 5 } },
+		Tank = { { id = 18232, want = 1 }, { id = MONGOOSE, want = 20 }, { id = FAP, want = 9 } },
+	})
 	ns.me.use = { DPS = true, Tank = true }
-	local rows, seen = ns.Core.Targets(db.lists, ns.me.use, ns.LIST_NAMES)
-	eq(seen[18232].want, 2, "repair bot")
-	eq(#rows, 23, "items on both lists together")
+	local rows, seen = ns.Core.Targets(db.lists, ns.me.use, ns.Tracker.ListNames())
+	eq(seen[18232].want, 2, "repair bot") eq(seen[FAP].want, 9)
+	eq(#rows, 3, "items on both lists together")
 end)
 
 test("a raider only gives away what it can spare", function()
@@ -258,23 +261,301 @@ test("bank contents: shown, not sent, and not wiped while the bank is closed", f
 	eq(ns.Tracker.Rows()[1].here, 5, "only what is needed")
 end)
 
+-- A bank toon with things in two bank tabs, standing at the banker.
+local function atBank(want, opts)
+	local db = mainDB({}, only(unpack(want)))
+	opts = opts or {}
+	opts.guid, opts.first, opts.surname = "bank1", "Mule", "One"
+	opts.size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 }
+	opts.size[6], opts.size[7] = 98, 98
+	local m = Mock.new(opts)
+	m:put(6, 3, MONGOOSE, 20)
+	m:put(6, 9, FAP, 5)
+	m:put(7, 1, FAP, 5)
+	if opts.fill then opts.fill(m) end
+	local ns = m:install(db)
+	m:atBanker(true)
+	return m, ns
+end
+
+test("bank: takes out exactly what is needed, then the mailbox sends it", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	assert(ns.UI.frame:IsShown(), "opens at the bank")
+	eq(ns.UI.frame.send:GetText(), "Take 19 items out of the bank")
+	eq(m:total(MONGOOSE), 0, "nothing moves without a click")
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 7)
+	eq(m.bags[6][3].count, 8, "rest stays")
+	eq(ns.me.bank[MONGOOSE], 8, "counted")
+	eq(ns.UI.frame.send:GetText(), "Nothing to take out of this bank")
+	m:atBanker(false)
+	eq(ns.UI.frame:IsShown(), false, "closes with the bank")
+	m:mailbox(true)
+	eq(ns.UI.frame.send:GetText(), "Send 19 items to Shep Dog")
+	send(m, ns)
+	eq(m.sentTo[1].items[MONGOOSE], 12) eq(m.sentTo[1].items[FAP], 7)
+end)
+
+test("bank: only the part the bags do not cover", function()
+	local m, ns = atBank({ { MONGOOSE, 12 } }, { fill = function(m) m:put(0, 1, MONGOOSE, 9) end })
+	eq(ns.UI.frame.send:GetText(), "Take 3 items out of the bank")
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12)
+end)
+
+test("bank: full bags are reported", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 5 } }, { size = { [0] = 1, 0, 0, 0, 0, 16 } })
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 0)
+	assert(table.concat(m.out, "\n"):find("Free Action Potion: no free bag slot"), table.concat(m.out, "\n"))
+end)
+
+test("bank: walking away stops it", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	m:click(ns.UI.frame.send)
+	m:run(0.1)
+	m:atBanker(false)
+	m:run(10)
+	assert(not ns.Sender.Running())
+	eq(m:total(FAP), 0)
+end)
+
+test("bank: an unticked item stays", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	for _, f in ipairs(m.frames) do
+		if f.row and f.row.id == FAP then f.check.checked = false m:click(f.check) end
+	end
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 0)
+end)
+
+-- The list window on the main, and helpers that act like a player in it.
+local function editing(lists, use)
+	local db, m, ns = mainDB({}, lists)
+	ns.me.use = use or { DPS = true }
+	ns.UI.Show()
+	local ui = { m = m, ns = ns, db = db, f = ns.UI.frame }
+	function ui.type(text) ui.f.add:SetFocus() ui.f.add:SetText(text) end
+	function ui.enter(box) box.scripts.OnEnterPressed(box) end
+	function ui.line(id)
+		for _, f in ipairs(m.frames) do if f.row and f.remove and f.row.id == id then return f end end
+	end
+	return ui
+end
+
+test("add box: finds an item nobody owns, adds it, and asks for the number", function()
+	local ui = editing(only({ MONGOOSE, 20 }))
+	ui.type("mana maj")
+	eq(ui.f.matches:IsShown(), true)
+	eq(ui.f.matches.buttons[1].text:GetText(), "Major Mana Potion")
+	ui.m:click(ui.f.matches.buttons[1], ui.f.matches, ui.f)
+	eq(ui.f.matches:IsShown(), false)
+	eq(ui.f.add:GetText(), "")
+	local item = ui.db.lists.DPS[2]
+	eq(item.id, 13444) eq(item.want, 10, "the usual number for it")
+	eq(#ui.db.lists.Tank, 0, "only the list in use")
+	local want = ui.line(13444).want
+	eq(want:HasFocus(), true, "ready to type the number")
+	want:SetText("15")
+	ui.enter(want)
+	eq(item.want, 15)
+end)
+
+test("add box: Enter, item IDs, duplicates and nothing found", function()
+	local ui = editing(only({ MONGOOSE, 7 }))
+	ui.type("mongoose") ui.enter(ui.f.add)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].want, 7, "number untouched")
+	assert(ui.f.status:GetText():find("already here"), ui.f.status:GetText())
+	ui.type("19019") ui.enter(ui.f.add)
+	eq(ui.db.lists.DPS[2].id, 19019)
+	for _, nothing in ipairs({ "zzz", "999999" }) do
+		ui.type(nothing) ui.enter(ui.f.add)
+		eq(#ui.db.lists.DPS, 2, nothing)
+	end
+	assert(ui.f.matches.buttons[1].text:GetText():find("Not found"))
+	ui.type("elixir")
+	eq(ui.f.matches.buttons[8]:IsShown(), true, "eight at most")
+end)
+
+test("search results show the item tooltip, also when typing changes the item", function()
+	local ui = editing(only({ MONGOOSE, 7 }))
+	local first, tip = ui.f.matches.buttons[1], GameTooltip
+	ui.type("mana maj")
+	first.scripts.OnEnter(first)
+	eq(tip.item, 13444)
+	ui.type("mongoose")
+	eq(tip.item, MONGOOSE)
+	ui.type("zzz")
+	eq(tip.item, nil, "nothing found, no tooltip")
+	ui.type("mana maj") first.scripts.OnEnter(first) first.scripts.OnLeave(first)
+	eq(tip.item, nil)
+end)
+
+test("the x removes an item, and adding it again brings the number back", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }))
+	ui.m:click(ui.line(MONGOOSE).remove)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].id, FAP)
+	assert(ui.f.status:GetText():find("Removed Elixir of the Mongoose from the DPS list"), ui.f.status:GetText())
+	ui.type("mongoose") ui.enter(ui.f.add)
+	eq(ui.db.lists.DPS[2].want, 7)
+end)
+
+test("numbers: clicking elsewhere keeps, Escape restores, 0 removes", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }))
+	local want = ui.line(MONGOOSE).want
+	want:SetFocus() want:SetText("9") ui.line(FAP).want:SetFocus()
+	eq(ui.db.lists.DPS[1].want, 9)
+	want:SetFocus() want:SetText("33") want.scripts.OnEscapePressed(want)
+	eq(ui.db.lists.DPS[1].want, 9) eq(want:GetText(), "9")
+	want:SetFocus() want:SetText("4") ui.m:click(ui.line(FAP).remove)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].want, 4)
+	want:SetFocus() want:SetText("0") ui.enter(want)
+	eq(#ui.db.lists.DPS, 0)
+end)
+
+test("0 typed in one row, then the x of another: exactly those two go", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }, { 13444, 3 }))
+	local want, x = ui.line(MONGOOSE).want, ui.line(FAP).remove
+	want:SetFocus() want:SetText("0")
+	ui.m:click(x, ui.f)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].id, 13444)
+end)
+
+test("dragging an item that is listed keeps its number", function()
+	local ui = editing(only({ MONGOOSE, 7 }))
+	ui.m.drag = MONGOOSE ui.f.scripts.OnReceiveDrag()
+	ui.m.drag = FAP ui.f.scripts.OnReceiveDrag()
+	eq(ui.db.lists.DPS[1].want, 7) eq(ui.db.lists.DPS[2].id, FAP)
+end)
+
+test("no list picked: nothing is added and it says why", function()
+	local ui = editing(only({ MONGOOSE, 7 }), {})
+	ui.type("free action") ui.enter(ui.f.add)
+	eq(#ui.db.lists.DPS, 1)
+	eq(ui.f.status:GetText(), "Pick a list first.")
+end)
+
+test("a new player: picks a spec from the menu and owns the copy", function()
+	local m = Mock.new({ guid = "new", first = "Any", surname = "One", class = "DRUID" })
+	local ns = m:install(nil)
+	eq(next(ns.db.lists), nil, "starts with no lists")
+	ns.UI.Show()
+	local f = ns.UI.frame
+	f.raider.checked = true m:click(f.raider)
+	eq(f.lists:GetText(), "Pick a list")
+	assert(f.empty:GetText():find("Pick a list above"))
+	m:click(f.lists)
+	assert(m.menu:find("Balance Druid"), "own class first")
+	local warrior = m.menu:find("Warrior")
+	assert(warrior and warrior:find("Fury Warrior"), "other classes in submenus")
+	eq(m.menu:find("Druid"), nil)
+	m.menu:find("Balance Druid").click()
+	eq(f.lists:GetText(), "Balance Druid")
+	eq(#ns.Tracker.Rows(), #ns.STARTERS.DRUID[1])
+	ns.Tracker.SetWant(13512, 9, ns.me.use)
+	eq(ns.STARTERS.DRUID[1][1][2], 2, "the starter itself does not change")
+	m:click(f.lists)
+	eq(m.menu.titles[1], "Your lists") eq(m.menu:find("Balance Druid").on(), true)
+	m.menu:find("Balance Druid").click()
+	eq(#ns.Tracker.Rows(), 0)
+	m.menu:find("Balance Druid").click()
+	eq(ns.Tracker.Rows()[1].want, 9, "changes survive")
+	m.menu:find("My own list (empty)").click()
+	eq(f.lists:GetText(), "Balance Druid + My own list")
+	SlashCmdList.RAIDNIGHTPREP("add 19019 3 my own list")
+	eq(ns.db.lists["My own list"][1].want, 3)
+	SlashCmdList.RAIDNIGHTPREP("reset confirm")
+	eq(ns.Tracker.Rows()[1].want, 2) eq(#ns.db.lists["My own list"], 1, "own list kept")
+end)
+
+test("a new raider starts on the list for its talents", function()
+	local function start(class, points, trees)
+		local m = Mock.new({ guid = "new", first = "Any", class = class, points = points, trees = trees })
+		local ns = m:install(nil)
+		ns.UI.Show()
+		ns.UI.frame.raider.checked = true m:click(ns.UI.frame.raider)
+		return ns.UI.frame.lists:GetText(), ns, m
+	end
+	eq((start("WARRIOR", { 17, 34, 0 }, { "Arms", "Fury", "Protection" })), "Fury Warrior")
+	eq((start("DRUID", { 0, 40, 11 }, { "Balance", "Feral Combat", "Restoration" })), "Feral Druid")
+	eq((start("DRUID", { 0, 11, 40 })), "Restoration Druid", "names unknown: by order")
+	eq((start("ROGUE", { 1, 0, 23 }, { "Meucheln", "Kampf", "Täuschung" })), "Subtlety Rogue")
+	eq((start("MAGE", { 0, 0, 0 })), "Pick a list", "no points")
+	eq((start("MAGE", { 20, 20, 0 })), "Pick a list", "a tie")
+	local text, ns, m = start("MAGE", nil)
+	eq(text, "Pick a list", "talents cannot be read")
+	-- A raider that already has lists keeps them.
+	ns.me.use = { DPS = true } ns.db.lists.DPS = { { id = FAP, want = 5 } }
+	m.points = { 0, 0, 51 }
+	local box = ns.UI.frame.raider
+	box.checked = false m:click(box) box.checked = true m:click(box)
+	eq(ns.UI.frame.lists:GetText(), "DPS")
+end)
+
+test("starter lists: 28 specs, known names, no doubles, sensible numbers", function()
+	local _, _, ns = mainDB({})
+	local count = 0
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			count = count + 1
+			local seen = {}
+			for _, item in ipairs(spec) do
+				assert(not seen[item[1]], spec.name .. " twice " .. item[3])
+				seen[item[1]] = true
+				eq(ns.NAMES[item[1]], item[3]) assert(item[2] >= 1 and item[2] <= 20)
+			end
+		end
+	end
+	eq(count, 28)
+end)
+
+test("saved lists from an older version: rum becomes Black Label, the rest is kept", function()
+	local db = mainDB({})
+	db.version = 1
+	db.lists = { DPS = { { id = 17048, want = 12 }, { id = 19019, want = 3 } }, Tank = { { id = 21151, want = 6 }, { id = 17048, want = 9 } } }
+	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
+	m:install(db)
+	eq(db.lists.DPS[1].id, 21151) eq(db.lists.DPS[1].want, 12) eq(db.lists.DPS[2].want, 3) eq(#db.lists.DPS, 2)
+	eq(#db.lists.Tank, 1) eq(db.lists.Tank[1].want, 6)
+	eq(#Mock.now.ns.Tracker.ListNames(), 2, "nothing added to them")
+	db.lists.DPS[1].id = 17048 -- put back on purpose
+	Mock.new({ guid = "main", first = "Shep", surname = "Dog" }):install(db)
+	eq(db.lists.DPS[1].id, 17048, "changed once only")
+end)
+
+test("an item added later is known from the last bank visit", function()
+	local m, ns = atBank({ { MONGOOSE, 12 } })
+	m:atBanker(false)
+	ns.Tracker.SetWant(FAP, 7, { DPS = true })
+	eq(ns.Tracker.Rows()[2].here, 7)
+end)
+
 test("commands: add, remove, reset, check", function()
 	local db, m, ns = mainDB({})
 	local slash = SlashCmdList.RAIDNIGHTPREP
 	slash("add |cnIQ1:|Hitem:13444::::|h[Major Mana Potion]|h|r 15 dps")
-	local _, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.LIST_NAMES)
+	local _, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.Tracker.ListNames())
 	eq(seen[13444].want, 15)
-	_, seen = ns.Core.Targets(db.lists, { Tank = true }, ns.LIST_NAMES)
+	_, seen = ns.Core.Targets(db.lists, { Tank = true }, ns.Tracker.ListNames())
 	eq(seen[13444], nil)
 	slash("add 13444 0")
-	_, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.LIST_NAMES)
+	_, seen = ns.Core.Targets(db.lists, { DPS = true }, ns.Tracker.ListNames())
 	eq(seen[13444], nil)
 	slash("reset") slash("status") slash("help") slash("forget Nobody") slash("nonsense")
-	Mock.names = ns.DEFAULT_NAMES
+	Mock.names = ns.NAMES
 	m.out = {}
 	slash("check")
 	Mock.names = nil
 	assert(not table.concat(m.out, "\n"):find("FAILED"), table.concat(m.out, "\n"))
+end)
+
+test("partly in the mail: says so next to what is missing", function()
+	local db = mainDB({}, only({ MONGOOSE, 20 }))
+	local m, ns = banker(db, function(m) m:put(0, 1, MONGOOSE, 16) end)
+	send(m, ns)
+	for _, f in ipairs(m.frames) do
+		if f.row then eq((f.status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), "16 in the mail, get 4 more") end
+	end
 end)
 
 test("on the main: says how many each toon has and what is still missing", function()
@@ -290,6 +571,314 @@ test("on the main: says how many each toon has and what is still missing", funct
 	eq(text[MONGOOSE], "8 on Shep One, get 12 more")
 	eq(text[FAP], "9 on Shep One")
 	eq(text[ROIDS], "Soulbound, can't be mailed")
+end)
+
+-- Auction house ----------------------------------------------------------------------
+
+-- A character at the auction house. `list` as for only(), `market` as in the mock.
+local function atAuction(list, market, setup)
+	local db, m, ns = mainDB({}, list)
+	m.money = 1000000
+	for id, offers in pairs(market) do m.market[id] = offers end
+	if setup then setup(m, ns) end
+	m:auction(true)
+	local ah = { m = m, ns = ns, db = db, button = ns.UI.frame and ns.UI.frame.send }
+	function ah.click(seconds) m:click(ah.button) m:run(seconds or 3) end
+	function ah.says(text, what) eq(ah.button:GetText(), text, what) end
+	function ah.line(id)
+		for _, f in ipairs(m.frames) do if f.row and f.remove and f.row.id == id then return f end end
+	end
+	function ah.status(id)
+		return (ah.line(id).status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+	end
+	return ah
+end
+
+test("auction house: prices, then two clicks per item, exactly what is missing", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }, { ROIDS, 1 }), {
+		[MONGOOSE] = { { 10, 5 }, { 12, 100 } }, [FAP] = { { 7, 50 } },
+	}, function(m) m:put(0, 1, MONGOOSE, 12) m:fire("BAG_UPDATE_DELAYED") end)
+	assert(ah.ns.UI.frame:IsShown(), "opens by itself")
+	eq(ah.m.searches, 0, "no traffic before a click")
+	ah.says("Check prices for 2 items")
+	ah.click()
+	eq(ah.m.searches, 2)
+	eq(ah.status(MONGOOSE), "Get 8 more: 86c")
+	assert(ah.ns.UI.frame.status:GetText():find("costs about 121c"), ah.ns.UI.frame.status:GetText())
+	ah.says("Buy 8 Elixir of the Mongoose for 86c")
+	ah.click()
+	eq(ah.m.spent, 0, "asking costs nothing")
+	ah.says("Confirm: buy 8 Elixir of the Mongoose for 86c")
+	ah.click()
+	eq(ah.m.spent, 86)
+	eq(ah.status(MONGOOSE), "8 in the mail")
+	ah.says("Buy 5 Free Action Potion for 35c")
+	ah.click() ah.click()
+	eq(ah.m.spent, 121)
+	ah.says("Nothing to buy")
+	ah.click()
+	eq(ah.m.asks, 2, "nothing bought twice")
+	-- Another visit before the mail is collected.
+	ah.m:auction(false) ah.m:auction(true) ah.ns.UI.Show()
+	ah.says("Nothing to buy")
+	ah.m:auction(false)
+	ah.m:mailbox(true)
+	eq(ah.ns.Tracker.Rows()[1].mail, 8)
+	ah.m:takeAll()
+	eq(ah.ns.Tracker.Rows()[1].mail, 0, "taken out of the mailbox")
+	eq(ah.ns.Tracker.Rows()[1].held, 20)
+end)
+
+test("auction house: fast clicking cannot confirm before the price is there", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+	ah.click()
+	for _ = 1, 3 do ah.m:click(ah.button) ah.m:run(0.05) end
+	eq(ah.m.asks, 1) eq(ah.m.spent, 0)
+end)
+
+test("auction house: a higher final price is pointed out before it is accepted", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+	ah.click()
+	ah.m.market[FAP] = { { 9, 50 } }
+	ah.click()
+	ah.says("Confirm: buy 5 Free Action Potion for 45c")
+	assert(ah.ns.UI.frame.status:GetText():find("went up from 35c"), ah.ns.UI.frame.status:GetText())
+	ah.m:fire("COMMODITY_PRICE_UPDATED", 20, 100)
+	ah.m:click(ah.button)
+	ah.m:run(1)
+	eq(ah.m.spent, 0, "a price that just changed is not accepted by a late click")
+	ah.says("Confirm: buy 5 Free Action Potion for 100c")
+end)
+
+test("auction house: unticking, closing and waiting too long all drop the price", function()
+	local function quoted()
+		local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+		ah.click() ah.click()
+		eq(ah.ns.Buyer.State(), "quoted")
+		return ah
+	end
+	local ah = quoted()
+	local check = ah.line(FAP).check
+	check.checked = false
+	ah.m:click(check)
+	eq(ah.ns.Buyer.State(), nil)
+	ah.says("Tick an item to buy it")
+	ah = quoted()
+	ah.m:auction(false)
+	eq(ah.ns.Buyer.State(), nil) eq(ah.m.spent, 0)
+	eq(ah.ns.UI.frame:IsShown(), false)
+	ah = quoted()
+	ah.m:run(40)
+	ah.says("Buy 5 Free Action Potion for 35c") eq(ah.m.spent, 0)
+end)
+
+test("auction house: any change to the item drops its unconfirmed purchase", function()
+	local changes = {
+		remove = function(ah) ah.m:click(ah.line(FAP).remove) end,
+		untick = function(ah) local c = ah.line(FAP).check c.checked = false ah.m:click(c) end,
+		number = function(ah) ah.line(FAP).want:SetFocus() ah.line(FAP).want:SetText("9") ah.line(FAP).want:ClearFocus() end,
+		list = function(ah)
+			ah.m:click(ah.ns.UI.frame.lists)
+			ah.m.menu:find("DPS").click()
+		end,
+		raider = function(ah) ah.ns.me.raider = false ah.ns.Changed() end,
+	}
+	for name, change in pairs(changes) do
+		for _, pause in ipairs({ 0.05, 3 }) do -- while the price is asked, and once it is there
+			local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+			ah.click() ah.click(pause)
+			eq(ah.ns.Buyer.Order().id, FAP, name)
+			change(ah)
+			eq(ah.ns.Buyer.Order(), nil, name)
+			ah.m:run(1)
+			eq(ah.ns.Buyer.Order(), nil, name .. ", late price")
+			ah.m:click(ah.button) ah.m:run(1)
+			eq(ah.m.spent, 0, name)
+		end
+	end
+end)
+
+test("auction house: the price of a dropped item is never shown for the next one", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+	ah.click() ah.click(0.05)
+	ah.m:click(ah.line(FAP).remove)
+	ah.says("One moment...")
+	ah.click(0.05)
+	eq(ah.m.asks, 1, "waits for the old answer")
+	ah.m:run(1)
+	ah.says("Buy 2 Elixir of the Mongoose for 6c")
+	ah.click()
+	ah.says("Confirm: buy 2 Elixir of the Mongoose for 6c")
+	ah.click()
+	eq(ah.m.spent, 6)
+end)
+
+test("auction house: changing another item leaves the purchase alone", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } } })
+	ah.click() ah.click()
+	ah.m:click(ah.line(MONGOOSE).remove)
+	ah.click()
+	eq(ah.m.spent, 35)
+end)
+
+test("auction house: removing an item takes it out of the price check", function()
+	local ah = atAuction(only({ FAP, 5 }, { MONGOOSE, 2 }, { 13444, 5 }), { [FAP] = { { 7, 50 } }, [MONGOOSE] = { { 3, 50 } }, [13444] = { { 1, 9 } } })
+	ah.click(0.15)
+	ah.m:click(ah.line(FAP).remove) -- the one being looked up
+	ah.m:click(ah.line(MONGOOSE).remove) -- one still to come
+	ah.m:run(5)
+	eq(ah.ns.Buyer.State(), nil)
+	eq(ah.ns.Buyer.Offer(FAP), nil) eq(ah.ns.Buyer.Offer(MONGOOSE), nil)
+	ah.says("Buy 5 Major Mana Potion for 5c")
+end)
+
+test("auction house: few for sale, my own auctions, none for sale", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }), {
+		[MONGOOSE] = { { 10, 3, 3 }, { 12, 4 } },
+	})
+	ah.click(8)
+	eq(ah.status(MONGOOSE), "Get 20 more, only 4 for 48c")
+	eq(ah.status(FAP), "Get 5 more, none for sale")
+	ah.click() ah.click()
+	eq(ah.m.spent, 48)
+	eq(ah.status(MONGOOSE), "Get 16 more")
+	ah.says("Check prices for 1 item")
+end)
+
+local BOT = 18232
+local function bots(...)
+	local list = {}
+	for i, price in ipairs({ ... }) do list[i] = { auctionID = 100 + i, buyoutAmount = price, quantity = 1 } end
+	return list
+end
+local function atBots(want, list, more)
+	return atAuction(only({ BOT, want }, more), more and { [more[1]] = { { 7, 50 } } } or {}, function(m) m.singles[BOT] = list end)
+end
+
+test("auction house: single auctions are bought one by one, cheapest first", function()
+	local list = bots(95, 93, 100)
+	table.insert(list, 1, { auctionID = 1, buyoutAmount = nil, quantity = 1 }) -- bids only
+	table.insert(list, 1, { auctionID = 2, buyoutAmount = 5, quantity = 1, containsOwnerItem = true })
+	local ah = atBots(2, list, { FAP, 5 })
+	ah.click()
+	eq(ah.status(BOT), "Get 2 more: 188c")
+	ah.says("Buy 2 Field Repair Bot 74A for 188c")
+	ah.click()
+	eq(ah.m.bids, 0, "looking costs nothing")
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 93c")
+	assert(ah.ns.UI.frame.status:GetText():find("one at a time, 2 to go"), ah.ns.UI.frame.status:GetText())
+	ah.click()
+	eq(ah.m.spent, 93)
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 95c", "the next one comes up by itself")
+	ah.click()
+	eq(ah.m.spent, 188) eq(ah.m.bids, 2)
+	eq(ah.status(BOT), "2 in the mail")
+	ah.says("Buy 5 Free Action Potion for 35c")
+end)
+
+test("auction house: a single auction that is gone, dearer, or the last one", function()
+	local ah = atBots(2, bots(93, 120))
+	ah.click()
+	table.remove(ah.m.singles[BOT], 1)
+	ah.click()
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 120c")
+	assert(ah.ns.UI.frame.status:GetText():find("went up from 93c"))
+	ah.m.singles[BOT] = {}
+	ah.click()
+	eq(ah.m.spent, 0)
+	ah.says("Check prices for 1 item", "sold to somebody else")
+	ah.m.singles[BOT] = bots(50)
+	ah.click() ah.click() ah.click()
+	eq(ah.m.spent, 50)
+	eq(ah.status(BOT), "Get 1 more, none for sale")
+end)
+
+test("auction house: changing a single item drops it, and waiting too long does", function()
+	for _, pause in ipairs({ 0.05, 3 }) do -- during the fresh look, and when it is up for confirming
+		local ah = atBots(2, bots(93, 95))
+		ah.click() ah.click(pause)
+		ah.m:click(ah.line(BOT).remove)
+		ah.m:run(2)
+		eq(ah.ns.Buyer.State(), nil)
+		ah.m:click(ah.button) ah.m:run(2)
+		eq(ah.m.bids, 0)
+	end
+	local ah = atBots(2, bots(93, 95))
+	ah.click() ah.click() ah.click()
+	ah.line(BOT).want:SetFocus() ah.line(BOT).want:SetText("1") ah.line(BOT).want:ClearFocus()
+	ah.click()
+	eq(ah.m.bids, 1, "one is enough now")
+	ah = atBots(1, bots(93))
+	ah.click() ah.click() ah.m:run(70)
+	ah.says("Buy 1 Field Repair Bot 74A for 93c") eq(ah.m.bids, 0)
+end)
+
+test("auction house: a single purchase without an answer is not repeated", function()
+	local ah = atBots(2, bots(93, 95))
+	ah.m.ahMute = true
+	ah.click() ah.click() ah.click(15)
+	eq(ah.m.bids, 1)
+	eq(ah.status(BOT), "Get 2 more, look in your mail first")
+	eq(ah.button.enabled, false)
+end)
+
+test("auction house: not enough gold", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }), {
+		[MONGOOSE] = { { 100, 50 } }, [FAP] = { { 7, 50 } },
+	}, function(m) m.money = 50 end)
+	ah.click()
+	ah.says("Buy 5 Free Action Potion for 35c", "skips what is too dear")
+	ah.click() ah.click()
+	ah.says("Not enough gold: 20 Elixir of the Mongoose for 2000c")
+	eq(ah.button.enabled, false)
+end)
+
+test("auction house: failed and unanswered purchases", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } }, function(m) m.ahFails = true end)
+	ah.click() ah.click() ah.click()
+	eq(ah.m.spent, 0)
+	ah.says("Check prices for 1 item")
+	ah.m.ahFails, ah.m.ahMute = nil, true
+	ah.click() ah.click() ah.click(15)
+	eq(ah.m.spent, 35)
+	eq(ah.status(FAP), "Get 5 more, look in your mail first")
+	eq(ah.button.enabled, false, "not offered again")
+	ah.m:auction(false) ah.m:mailbox(true)
+	eq(ah.ns.Tracker.Rows()[1].mail, 5, "the mailbox tells the truth")
+end)
+
+test("auction house: a silent auction house gives up", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } }, function(m) m.ahSilent = true end)
+	ah.click(12)
+	eq(ah.status(FAP), "Get 5 more, no answer")
+	ah.says("None for sale. Check again")
+end)
+
+test("a bank toon buys for the raider, collects and sends", function()
+	local db = mainDB({ [FAP] = 2 }, only({ FAP, 5 }))
+	local m = Mock.new({ guid = "bank1", first = "Mule", surname = "One" })
+	m.market = { [FAP] = { { 7, 50 } } }
+	local ns = m:install(db)
+	m:auction(true)
+	for _ = 1, 3 do m:click(ns.UI.frame.send) m:run(3) end
+	eq(m.spent, 21)
+	local row = ns.Tracker.Rows()[1]
+	eq(row.post, 3) eq(row.need, 0) eq(row.send, 0)
+	m:auction(false) m:mailbox(true) m:takeAll()
+	ns.UI.Show()
+	send(m, ns)
+	eq(m.sentTo[1].items[FAP], 3)
+end)
+
+test("bought items that never show up in the mailbox stop counting after an hour", function()
+	local _, m, ns = mainDB({}, only({ FAP, 5 }))
+	ns.Tracker.Bought(FAP, 5)
+	m:mailbox(true)
+	eq(ns.Tracker.Rows()[1].mail, 5, "may still be on its way")
+	m:mailbox(false)
+	m.time = m.time + 4000
+	m:mailbox(true)
+	eq(ns.Tracker.Rows()[1].mail, 0)
 end)
 
 realPrint(("%d passed, %d failed"):format(passed, failed))

@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.3.2
+- Items that are sold one auction at a time, such as Field Repair Bot 74A, can be bought too. Each one is confirmed on its own.
+
+## 0.3.1
+- Fixed: an item that was removed while its purchase waited for a confirm could still be bought. Removing or unticking an item, changing its number or switching lists now cancels its purchase.
+
+## 0.3.0
+- At the auction house, buy exactly what your raider is still missing. It checks prices first, and every purchase shows its final price before you confirm it.
+- Bought items count as in the mail until you take them out.
+
+## 0.2.2
+- Search results show the item tooltip when the mouse is over them.
+
+## 0.2.1
+- Fixed: clicking a search result did nothing.
+- An added item starts at its usual number from the starter lists.
+- A new raider starts on the starter list for its talents.
+- An item that is partly in the mail now says so: "16 in the mail, get 4 more".
+
+## 0.2.0
+- At a banker, one click takes the items your raider needs out of the bank.
+- Add items by typing part of the name, also items you do not own. Remove an item with the x on its row.
+- A changed number is kept when you click elsewhere. Escape puts the old one back.
+- A starter list for every spec, picked from a menu, and an empty list of your own. Lists you already have are kept.
+- Rumsey Rum is now Rumsey Rum Black Label, also in saved lists.
+
+## 0.1.2
+- Checklist, and one-click mailing of exactly what your raider is missing.

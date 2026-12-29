@@ -1,12 +1,14 @@
 local _, ns = ...
-local Core, Tracker, Sender = ns.Core, ns.Tracker, ns.Sender
+local Core, Tracker, Sender, Buyer = ns.Core, ns.Tracker, ns.Sender, ns.Buyer
 
 -- The checklist window.
 local UI = {}
 ns.UI = UI
 
-local WIDTH, ROW, VISIBLE = 590, 22, 20
+local WIDTH, ROW, VISIBLE = 610, 22, 20
 local STATUS_X = 298 -- the status column takes the rest of the row
+local MATCHES = 8 -- most suggestions the add box shows
+local EMPTY_LIST = "My own list"
 local frame
 local lines = {}
 local skip = {} -- itemID -> true when unticked, until the window closes
@@ -14,13 +16,26 @@ local skip = {} -- itemID -> true when unticked, until the window closes
 function ns.ItemName(id)
 	local name = C_Item.GetItemNameByID(id)
 	if not name then C_Item.RequestLoadItemDataByID(id) end
-	return name or ns.DEFAULT_NAMES[id] or ("Item " .. id)
+	return name or ns.NAMES[id] or ("Item " .. id)
 end
 
 local GREEN, BLUE, YELLOW, ORANGE, RED, GREY =
 	"|cff40d060", "|cff69b4ff", "|cffffd100", "|cffff9a3c", "|cffff5050", "|cff909090"
 
+-- At the auction house, for an item that has to be bought.
+local function buyText(row)
+	if skip[row.id] then return GREY .. "Not ticked, get " .. row.buy .. " more|r" end
+	local text, offer = RED .. "Get " .. row.buy .. " more|r", Buyer.Offer(row.id)
+	if Buyer.Unsure(row.id) then return text .. GREY .. ", look in your mail first|r" end
+	if not offer then return text end
+	if offer.problem then return text .. GREY .. ", " .. offer.problem .. "|r" end
+	local count, total = Core.Cost(offer.tiers, row.buy)
+	if count == 0 then return text .. GREY .. ", none for sale|r" end
+	return text .. (count < row.buy and GREY .. ", only " .. count .. " for|r " or ": ") .. GetMoneyString(total)
+end
+
 local function statusText(row)
+	if ns.auctionOpen and row.buy > 0 then return buyText(row) end
 	if row.short == 0 then
 		if row.held >= row.want then return GREEN .. "Ready|r" end
 		return BLUE .. row.mail .. " in the mail|r"
@@ -33,7 +48,13 @@ local function statusText(row)
 		if row.here > 0 then text = text .. ORANGE .. ", " .. row.here .. " in bank|r" end
 		return text
 	end
+	if row.here > 0 and skip[row.id] then return GREY .. "Not ticked, " .. row.here .. " in bank|r" end
 	if row.here > 0 then return ORANGE .. "Take " .. row.here .. " out of this bank|r" end
+	if row.post > 0 then
+		local text = BLUE .. row.post .. " in this mailbox|r"
+		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
+		return text
+	end
 	local other = row.others[1]
 	if other then
 		-- Amount first, so the part that matters survives a very long name.
@@ -41,6 +62,7 @@ local function statusText(row)
 		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
 		return text
 	end
+	if row.mail > 0 then return BLUE .. row.mail .. " in the mail|r" .. RED .. ", get " .. row.need .. " more|r" end
 	return RED .. "Get " .. row.need .. " more|r"
 end
 
@@ -64,16 +86,175 @@ local function rowTooltip(line)
 	GameTooltip:Show()
 end
 
--- Add whatever item is on the cursor to the ticked lists.
+-- Editing the lists ------------------------------------------------------------------
+
+local removed = {} -- itemID -> its number, so adding it again brings that back
+
+-- The bottom line of the window. Moving items has the first say in it.
+local function say(text)
+	if not Sender.Running() then Sender.status = text end
+end
+
+-- The lists in use, and their names as text. Nil when there are none to edit.
+local function inUse()
+	local key = Tracker.Viewed()
+	local use, names = key and ns.db.chars[key].use or {}, {}
+	for _, name in ipairs(Tracker.ListNames()) do
+		if use[name] then names[#names + 1] = name end
+	end
+	if #names == 0 then
+		say(key and "Pick a list first." or "Tick \"This character raids\" on your main first.")
+		return
+	end
+	return use, table.concat(names, " and ") .. (#names > 1 and " lists" or " list")
+end
+
+local function lineFor(id)
+	for i, line in ipairs(lines) do
+		if line.row and line.row.id == id then return line, i end
+	end
+end
+
+-- Scroll to an item and put the cursor in its number.
+local function editNumber(id)
+	local line, i = lineFor(id)
+	if not line then return end
+	local view = frame.scroll:GetHeight()
+	frame.scroll:UpdateScrollChildRect()
+	frame.scroll:SetVerticalScroll(math.max(0, math.min((i - 1) * ROW, #Tracker.Rows() * ROW - view)))
+	line.want:SetFocus()
+	line.want:HighlightText()
+end
+
+local function addItem(id)
+	local use, where = inUse()
+	if use then
+		if lineFor(id) then
+			say(ns.ItemName(id) .. " is already here. Change its number.")
+		else
+			Tracker.SetWant(id, removed[id] or Tracker.UsualWant(id), use)
+			say(("Added %s to the %s. Type how many you want."):format(ns.ItemName(id), where))
+		end
+	end
+	ns.Changed()
+	if use then editNumber(id) end
+end
+
+-- A number being typed counts as soon as something else is clicked.
+local function finishEdit()
+	for _, line in ipairs(lines) do
+		if line.want:HasFocus() then line.want:ClearFocus() end
+	end
+end
+
+local function removeItem(row)
+	local use, where = inUse()
+	if not use then return end
+	removed[row.id] = row.want
+	Tracker.SetWant(row.id, 0, use)
+	say(("Removed %s from the %s. Add it again to undo."):format(ns.ItemName(row.id), where))
+	ns.Changed()
+end
+
+-- Add whatever item is on the cursor to the lists in use.
 local function dropItem()
+	finishEdit()
 	local kind, id = GetCursorInfo()
 	if kind ~= "item" then return end
 	ClearCursor()
-	local key = Tracker.Viewed()
-	if not key then return end
-	Tracker.SetWant(id, 20, ns.db.chars[key].use)
-	ns.Print(("Added %s with a target of 20. Change the number in the list."):format(ns.ItemName(id)))
-	ns.Changed()
+	addItem(id)
+end
+
+-- What the text in the add box could mean, best guess first.
+local function matches(text)
+	local id = tonumber(text:match("^%s*(%d+)%s*$"))
+	if id then
+		return C_Item.DoesItemExistByID(id) and { { id = id, name = ns.ItemName(id) } } or {}
+	end
+	return Core.Search(Tracker.Findable(), text, MATCHES)
+end
+
+local function matchTooltip(button)
+	if not button.id then return GameTooltip:Hide() end
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	GameTooltip:SetItemByID(button.id)
+	GameTooltip:Show()
+end
+
+local function showMatches()
+	local list, text = frame.matches, frame.add:GetText()
+	local found = matches(text)
+	for i, button in ipairs(list.buttons) do
+		local item = found[i]
+		button.id = item and item.id
+		if item then
+			button.icon:SetTexture(C_Item.GetItemIconByID(item.id))
+			button.text:SetText(item.name)
+		elseif i == 1 then
+			button.icon:SetTexture(nil)
+			button.text:SetText(GREY .. "Not found. Drag it here, or type its item ID.|r")
+		end
+		button:SetShown(item ~= nil or i == 1)
+		-- Typing on can put another item under the mouse.
+		if GameTooltip:IsOwned(button) then matchTooltip(button) end
+	end
+	list:SetHeight(math.max(1, #found) * ROW + 8)
+	list:SetShown(text:find("%S") ~= nil and frame.add:HasFocus())
+end
+
+local function pick(id)
+	if not id then return end
+	frame.add:SetText("")
+	frame.add:ClearFocus()
+	frame.matches:Hide()
+	addItem(id)
+end
+
+local function makeAddBox()
+	local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+	box:SetSize(276, 20)
+	box:SetPoint("TOPRIGHT", -16, -56)
+	box:SetAutoFocus(false)
+	box.Instructions:SetText("Add an item: type its name")
+	box:HookScript("OnEditFocusGained", showMatches)
+	box:HookScript("OnEditFocusLost", function() frame.matches:Hide() end)
+	-- The game takes the focus away as soon as the mouse goes down somewhere else. Without
+	-- this the results would be gone before the click on one of them counts.
+	function box:HasStickyFocus() return frame.matches:IsShown() and frame.matches:IsMouseOver() end
+	box:HookScript("OnTextChanged", showMatches)
+	box:SetScript("OnEnterPressed", function() pick(frame.matches.buttons[1].id) end)
+	frame.add = box
+
+	local list = CreateFrame("Frame", nil, frame, "TooltipBackdropTemplate")
+	list:SetFrameStrata("DIALOG")
+	list:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
+	list:SetWidth(290)
+	list:EnableMouse(true)
+	local back = list:CreateTexture(nil, "BACKGROUND")
+	back:SetPoint("TOPLEFT", 3, -3)
+	back:SetPoint("BOTTOMRIGHT", -3, 3)
+	back:SetColorTexture(0.06, 0.06, 0.09, 1) -- so the rows behind it do not show through
+	list.buttons = {}
+	for i = 1, MATCHES do
+		local button = CreateFrame("Button", nil, list)
+		button:SetSize(282, ROW)
+		button:SetPoint("TOPLEFT", 4, -4 - (i - 1) * ROW)
+		button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		button.icon = button:CreateTexture(nil, "ARTWORK")
+		button.icon:SetSize(18, 18)
+		button.icon:SetPoint("LEFT", 4, 0)
+		button.text = button:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		button.text:SetPoint("LEFT", 28, 0)
+		button.text:SetPoint("RIGHT", -4, 0)
+		button.text:SetJustifyH("LEFT")
+		button.text:SetWordWrap(false)
+		button:SetScript("OnClick", function(self) pick(self.id) end)
+		button:SetScript("OnEnter", matchTooltip)
+		button:SetScript("OnLeave", GameTooltip_Hide)
+		list.buttons[i] = button
+	end
+	list:Hide()
+	frame.matches = list
 end
 
 local function makeLine(parent, index)
@@ -115,72 +296,202 @@ local function makeLine(parent, index)
 	line.want:SetAutoFocus(false)
 	line.want:SetNumeric(true)
 	line.want:SetMaxLetters(4)
-	line.want:SetScript("OnEnterPressed", function(self)
-		local want, key = tonumber(self:GetText()), Tracker.Viewed()
+	-- Enter or clicking elsewhere keeps the new number, Escape puts the old one back.
+	-- Inside the window finishEdit does this, so rows cannot move under a click.
+	function line.want:HasStickyFocus() return frame:IsMouseOver() end
+	line.want:SetScript("OnEditFocusGained", function(self) self.row = line.row end)
+	line.want:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	line.want:SetScript("OnEscapePressed", function(self)
+		self.row = nil
 		self:ClearFocus()
-		if want and key then
-			Tracker.SetWant(line.row.id, want, ns.db.chars[key].use, true)
-			ns.Changed()
-		end
 	end)
-	line.want:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	line.want:SetScript("OnEditFocusLost", function(self)
-		if line.row then self:SetText(line.row.want) end
+		local row, want, key = self.row, tonumber(self:GetText()), Tracker.Viewed()
+		self.row = nil
+		if row and key and want == 0 then
+			removeItem(row)
+		elseif row and key and want and want ~= row.want then
+			Tracker.SetWant(row.id, want, ns.db.chars[key].use, true)
+			say("")
+			ns.Changed()
+		elseif line.row then
+			self:SetText(line.row.want)
+		end
 	end)
 
 	line.status = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	line.status:SetPoint("LEFT", STATUS_X, 0)
-	line.status:SetWidth(WIDTH - 50 - STATUS_X)
+	line.status:SetWidth(WIDTH - 50 - STATUS_X - 24)
 	line.status:SetJustifyH("LEFT")
 	line.status:SetWordWrap(false)
+
+	line.remove = CreateFrame("Button", nil, line, "UIPanelCloseButtonNoScripts")
+	line.remove:SetSize(16, 16)
+	line.remove:SetPoint("RIGHT", -2, 0)
+	line.remove:SetAlpha(0.5)
+	line.remove:SetScript("OnEnter", function(self)
+		self:SetAlpha(1)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Remove from the list")
+		GameTooltip:Show()
+	end)
+	line.remove:SetScript("OnLeave", function(self)
+		self:SetAlpha(0.5)
+		GameTooltip:Hide()
+	end)
+	line.remove:SetScript("OnClick", function()
+		local row = line.row
+		if line.want:HasFocus() then line.want.row = nil end -- no use for its new number
+		finishEdit()
+		removeItem(row)
+	end)
 	return line
 end
 
-local function makeCheck(parent, label, x, onClick)
-	local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-	check:SetSize(24, 24)
-	check:SetPoint("TOPLEFT", x, -54)
-	local text = check:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-	text:SetPoint("LEFT", check, "RIGHT", 0, 0)
-	text:SetText(label)
-	check:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
-	return check
-end
-
-local function setList(name, on)
+-- The menu under the list button: lists the player has, then starters by class.
+local function listMenu(_, root)
 	local key = Tracker.Viewed()
-	if key then ns.db.chars[key].use[name] = on or nil end
-	ns.Changed()
+	if not key then return end
+	local raider = ns.db.chars[key]
+	local function used(name) return raider.use[name] or false end
+	local function toggle(name)
+		finishEdit()
+		Tracker.UseList(key, name, not raider.use[name])
+		say("")
+		ns.Changed()
+	end
+	local names = Tracker.ListNames()
+	if #names > 0 then
+		root:CreateTitle("Your lists")
+		for _, name in ipairs(names) do root:CreateCheckbox(name, used, toggle, name) end
+	end
+	local function starters(menu, class)
+		for _, spec in ipairs(ns.STARTERS[class]) do
+			if not ns.db.lists[spec.name] then menu:CreateCheckbox(spec.name, used, toggle, spec.name) end
+		end
+	end
+	root:CreateTitle("Starter lists")
+	if ns.STARTERS[raider.class] then starters(root, raider.class) end
+	local classes = {}
+	for class in pairs(ns.STARTERS) do classes[#classes + 1] = class end
+	table.sort(classes)
+	for _, class in ipairs(classes) do
+		if class ~= raider.class then
+			starters(root:CreateButton((LOCALIZED_CLASS_NAMES_MALE or {})[class] or class), class)
+		end
+	end
+	if not ns.db.lists[EMPTY_LIST] then root:CreateCheckbox(EMPTY_LIST .. " (empty)", used, toggle, EMPTY_LIST) end
 end
 
 local function setRaider(on)
+	finishEdit()
 	ns.me.raider = on
 	ns.viewKey = nil
-	if on and not next(ns.me.use) then ns.me.use.DPS = true end
+	say("")
+	if on and not next(ns.me.use) then
+		local name = Tracker.SpecList()
+		if name then
+			Tracker.UseList(ns.meKey, name, true)
+			say(("Started with the %s list, from your talents. Click the list button to change it."):format(name))
+		end
+	end
 	ns.Changed()
 end
 
--- What one click would mail.
-local function sendable(rows)
+-- What one click would move: "here" is bank to bags, "send" is bags to mail. "buy" is
+-- what the auction house step is about.
+local function movable(rows, what)
 	local out, items, unticked = {}, 0, false
 	for _, row in ipairs(rows) do
-		if row.send > 0 and not skip[row.id] then
+		if row[what] > 0 and not skip[row.id] then
 			out[#out + 1] = row
-			items = items + row.send
-		elseif row.send > 0 then
+			items = items + row[what]
+		elseif row[what] > 0 then
 			unticked = true
 		end
 	end
 	return out, items, unticked
 end
 
+-- A purchase only stands as long as the checklist asks for it.
+local function reviewPurchase(rows)
+	local wanted = {}
+	for _, row in ipairs((movable(rows, "buy"))) do wanted[row.id] = row.buy end
+	Buyer.Review(wanted)
+end
+
+-- The auction house step: what the button says, whether it works, and what it does.
+local function buyStep(rows)
+	local state = Buyer.State()
+	if state == "checking" then
+		return ("Checking prices, %d of %d. Click to stop"):format(Buyer.Progress()), true, Buyer.Stop
+	elseif state == "quoting" then
+		return "Asking for the final price...", false
+	elseif state == "settling" then
+		return "One moment...", false
+	elseif state == "buying" then
+		return "Buying...", false
+	elseif state == "quoted" then
+		local order = Buyer.Order()
+		local what = ("%d %s for %s"):format(order.count, ns.ItemName(order.id), GetMoneyString(order.total))
+		if order.total > GetMoney() then return "Not enough gold: " .. what, false end
+		return "Confirm: buy " .. what, true, Buyer.Confirm
+	end
+
+	local ticked, _, unticked = movable(rows, "buy")
+	local wanted = {}
+	for _, row in ipairs(ticked) do -- one without an answer is not offered again this visit
+		if not Buyer.Unsure(row.id) then wanted[#wanted + 1] = row end
+	end
+	local unpriced, sum, best, dear = {}, 0, nil, nil
+	for _, row in ipairs(wanted) do
+		local offer = Buyer.Offer(row.id)
+		if not offer or (offer.more and row.buy > offer.need) then
+			unpriced[#unpriced + 1] = row
+		else
+			local count, total = Core.Cost(offer.tiers, row.buy)
+			sum = sum + total
+			if count > 0 then
+				local choice = { id = row.id, count = count, total = total, wanted = row.buy }
+				if total <= GetMoney() then best = best or choice else dear = dear or choice end
+			end
+		end
+	end
+	if #unpriced > 0 then
+		return ("Check prices for %d item%s"):format(#unpriced, #unpriced == 1 and "" or "s"), true,
+			function() Buyer.Check(unpriced) end
+	end
+	local next = best or dear
+	if next then
+		local text = ("%d %s for %s"):format(next.count, ns.ItemName(next.id), GetMoneyString(next.total))
+		if not best then return "Not enough gold: " .. text, false end
+		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count, next.wanted) end,
+			("Everything ticked costs about %s. Untick what you do not want."):format(GetMoneyString(sum))
+	end
+	if #wanted > 0 then return "None for sale. Check again", true, function() Buyer.Check(wanted) end end
+	return unticked and "Tick an item to buy it" or "Nothing to buy", false
+end
+
 local function onSend()
+	finishEdit()
+	if ns.auctionOpen then
+		local rows = Tracker.Rows()
+		reviewPurchase(rows)
+		local _, _, act = buyStep(rows)
+		if act then act() end
+		return
+	end
 	if Sender.Running() then
 		Sender.Stop()
 		return
 	end
 	local rows, key = Tracker.Rows()
-	if key and key ~= ns.meKey then Sender.Start(key, (sendable(rows))) end
+	if not key or key == ns.meKey then return end
+	if ns.bankOpen then
+		Sender.Withdraw((movable(rows, "here")))
+	else
+		Sender.Start(key, (movable(rows, "send")))
+	end
 end
 
 local function create()
@@ -202,7 +513,11 @@ local function create()
 	end)
 	frame:SetScript("OnReceiveDrag", dropItem)
 	frame:SetScript("OnMouseUp", dropItem)
-	frame:SetScript("OnHide", function() wipe(skip) end)
+	frame:SetScript("OnHide", function()
+		finishEdit()
+		Buyer.Stop()
+		wipe(skip)
+	end)
 	table.insert(UISpecialFrames, "RaidNightPrepFrame") -- Escape closes it
 
 	local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -210,21 +525,30 @@ local function create()
 	title:SetText("Raid Night Prep")
 
 	frame.who = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	frame.who:SetSize(250, 22)
+	frame.who:SetSize(270, 22)
 	frame.who:SetPoint("TOPLEFT", 14, -30)
 	frame.who:SetScript("OnClick", function()
 		if Sender.Running() then return end
+		finishEdit()
+		Buyer.Stop()
 		Tracker.NextRaider()
 		ns.Changed()
 	end)
 
-	frame.raider = makeCheck(frame, "This character raids", 280, setRaider)
-	frame.raider:ClearAllPoints()
-	frame.raider:SetPoint("TOPLEFT", 280, -29)
-	frame.lists = {}
-	for i, name in ipairs(ns.LIST_NAMES) do
-		frame.lists[name] = makeCheck(frame, name .. " list", 14 + (i - 1) * 100, function(on) setList(name, on) end)
-	end
+	frame.raider = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+	frame.raider:SetSize(24, 24)
+	frame.raider:SetPoint("TOPLEFT", 300, -29)
+	frame.raider:SetScript("OnClick", function(self) setRaider(self:GetChecked() and true or false) end)
+	local raids = frame.raider:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+	raids:SetPoint("LEFT", frame.raider, "RIGHT", 0, 0)
+	raids:SetText("This character raids")
+
+	frame.lists = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	frame.lists:SetSize(270, 22)
+	frame.lists:SetPoint("TOPLEFT", 14, -55)
+	frame.lists:SetScript("OnClick", function(self) MenuUtil.CreateContextMenu(self, listMenu) end)
+
+	makeAddBox()
 
 	frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
 	frame.scroll:SetPoint("TOPLEFT", 14, -82)
@@ -254,14 +578,18 @@ function UI.Refresh()
 	local rows, key = Tracker.Rows()
 	local raider = key and ns.db.chars[key]
 	local many = #Tracker.Raiders() > 1
+	if ns.auctionOpen then reviewPurchase(rows) end
 
 	frame.raider:SetChecked(ns.me.raider or false)
 	frame.who:SetText(raider and ((key == ns.meKey and "Checklist for " or "Send to ") .. raider.name) or "No raider yet")
 	frame.who:SetEnabled(many)
-	for name, check in pairs(frame.lists) do
-		check:SetChecked(raider and raider.use[name] or false)
-		check:SetEnabled(raider ~= nil)
+	local picked = {}
+	for _, name in ipairs(Tracker.ListNames()) do
+		if raider and raider.use[name] then picked[#picked + 1] = name end
 	end
+	frame.lists:SetText(#picked == 0 and "Pick a list" or #picked < 3 and table.concat(picked, " + ")
+		or #picked .. " lists")
+	frame.lists:SetEnabled(raider ~= nil)
 
 	local ready = 0
 	for i, row in ipairs(rows) do
@@ -273,7 +601,7 @@ function UI.Refresh()
 		line.held:SetText(row.held)
 		if not line.want:HasFocus() then line.want:SetText(row.want) end
 		line.status:SetText(statusText(row))
-		line.check:SetShown(row.send > 0)
+		line.check:SetShown(row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0))
 		line.check:SetChecked(not skip[row.id])
 		if row.short == 0 then ready = ready + 1 end
 		line:Show()
@@ -287,21 +615,32 @@ function UI.Refresh()
 	if not raider then
 		frame.empty:SetText("Log in to your main, type /rnp and tick \"This character raids\".\n\nThen come back here.")
 	elseif #rows == 0 then
-		frame.empty:SetText("Tick a list above.")
+		frame.empty:SetText(#picked > 0 and "This list is empty. Add an item above."
+			or "Pick a list above. There is a starter list for every spec.")
 	else
 		frame.empty:SetText("")
 	end
 
-	local _, items, unticked = sendable(rows)
-	if Sender.Running() then
+	local _, items, unticked = movable(rows, ns.bankOpen and "here" or "send")
+	local hint
+	if ns.auctionOpen and raider and ready < #rows then
+		local text, works, _, about = buyStep(rows)
+		frame.send:SetText(text)
+		frame.send:SetEnabled(works)
+		hint = Buyer.note ~= "" and Buyer.note or about
+	elseif Sender.Running() then
 		frame.send:SetText("Stop")
 		frame.send:SetEnabled(true)
 	elseif not raider or key == ns.meKey then
 		frame.send:SetText(raider and ("%d of %d ready"):format(ready, #rows) or "Nothing to do yet")
 		frame.send:SetEnabled(false)
 	elseif items == 0 then
-		frame.send:SetText(unticked and "Tick an item to send it" or "Nothing to send from this character")
+		frame.send:SetText(unticked and "Tick an item to move it"
+			or ns.bankOpen and "Nothing to take out of this bank" or "Nothing to send from this character")
 		frame.send:SetEnabled(false)
+	elseif ns.bankOpen then
+		frame.send:SetText(("Take %d items out of the bank"):format(items))
+		frame.send:SetEnabled(true)
 	elseif not ns.mailOpen then
 		frame.send:SetText(("Open a mailbox to send %d items"):format(items))
 		frame.send:SetEnabled(false)
@@ -309,8 +648,8 @@ function UI.Refresh()
 		frame.send:SetText(("Send %d items to %s"):format(items, raider.name))
 		frame.send:SetEnabled(true)
 	end
-	frame.status:SetText(Sender.status ~= "" and Sender.status
-		or "Drag an item here to add it. Set a number to 0 to remove it.")
+	frame.status:SetText(hint or Sender.status ~= "" and Sender.status
+		or "Add items with the box above, or drag them here. Click a number to change it.")
 end
 
 function UI.Show()
@@ -325,19 +664,19 @@ function UI.Toggle()
 	if frame and frame:IsShown() then frame:Hide() else UI.Show() end
 end
 
--- At a mailbox: open by itself, but only when there is something to send.
-function UI.OnMailShow()
+-- At a mailbox, a bank or the auction house: open by itself, but only when there is something to do there.
+function UI.OnArrive(what)
 	local rows, key = Tracker.Rows()
-	if key and key ~= ns.meKey and select(2, sendable(rows)) > 0 then
-		UI.openedByMail = not (frame and frame:IsShown())
+	if key and (key ~= ns.meKey or what == "buy") and select(2, movable(rows, what)) > 0 then
+		UI.openedItself = not (frame and frame:IsShown())
 		UI.Show()
 	else
 		UI.Refresh()
 	end
 end
 
-function UI.OnMailClosed()
-	if UI.openedByMail and frame then frame:Hide() end
-	UI.openedByMail = nil
+function UI.OnLeave()
+	if UI.openedItself and frame then frame:Hide() end
+	UI.openedItself = nil
 	UI.Refresh()
 end

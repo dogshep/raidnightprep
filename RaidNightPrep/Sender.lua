@@ -1,13 +1,14 @@
 local _, ns = ...
 local Core, Tracker = ns.Core, ns.Tracker
 
--- Mails a plan, one careful step at a time. Every step waits for the game to
+-- Moves items: out of the bank into the bags, and from the bags into the mail.
+-- It works one careful step at a time. Every step waits for the game to
 -- confirm the one before it.
 local Sender = { status = "" }
 ns.Sender = Sender
 
 local STEP = 0.05
-local job -- the running send, or nil
+local job -- the running move, or nil
 
 local function say(text)
 	Sender.status = text
@@ -49,7 +50,7 @@ end
 
 -- An empty slot in a normal bag. Special bags may refuse the item.
 local function emptySlot()
-	for bag = 0, Tracker.LastBag() do
+	for bag = 0, NUM_BAG_SLOTS do
 		local free, family = C_Container.GetContainerNumFreeSlots(bag)
 		if free and free > 0 and (family or 0) == 0 then
 			for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -114,25 +115,52 @@ local function attach(bag, slot, id, count)
 	return true
 end
 
-local function split(pick, id)
+-- Put a stack, or part of one, into an empty bag slot.
+local function moveToBags(pick, id)
 	local bag, slot = emptySlot()
-	if not bag then
+	if not bag and job.count > 0 then
 		sendLetter() -- frees the slots that are in the letter
 		bag, slot = emptySlot()
-		if not bag then return nil, "no free bag slot to split a stack" end
 	end
+	if not bag then return nil, "no free bag slot" end
 	ClearCursor()
-	C_Container.SplitContainerItem(pick.bag, pick.slot, pick.count)
-	if not wait(CursorHasItem, 3) then return nil, "the stack would not split" end
+	if pick.split then
+		C_Container.SplitContainerItem(pick.bag, pick.slot, pick.count)
+	else
+		C_Container.PickupContainerItem(pick.bag, pick.slot)
+	end
+	if not wait(CursorHasItem, 3) then return nil, "the stack would not move" end
 	C_Container.PickupContainerItem(bag, slot)
 	if not wait(function() return slotHas(bag, slot, id, pick.count) end, 5) then
 		ClearCursor()
-		return nil, "the stack would not split"
+		return nil, "the stack would not move"
 	end
 	return { bag = bag, slot = slot, count = pick.count }
 end
 
-local function run()
+local function problemWith(row, problem)
+	table.insert(job.problems, ns.ItemName(row.id) .. ": " .. problem)
+end
+
+local function runWithdraw()
+	ClearCursor()
+	for _, row in ipairs(job.rows) do
+		local _, stacks = Tracker.Mailable(true)
+		local picks = Core.PickStacks(stacks[row.id] or {}, row.here)
+		if not picks then problemWith(row, "the stacks changed") end
+		for _, pick in ipairs(picks or {}) do
+			local moved, problem = moveToBags(pick, row.id)
+			if not moved then
+				problemWith(row, problem)
+				break
+			end
+			job.sent = job.sent + pick.count
+			say(("Took %d out so far..."):format(job.sent))
+		end
+	end
+end
+
+local function runMail()
 	ClearCursor()
 	ClearSendMail()
 	wait(function() return select(2, attached()) == 0 end, 2)
@@ -142,14 +170,14 @@ local function run()
 		local problem = not picks and "the stacks changed" or nil
 		for _, pick in ipairs(picks or {}) do
 			local from = pick
-			if pick.split then from, problem = split(pick, row.id) end
+			if pick.split then from, problem = moveToBags(pick, row.id) end
 			if not from then break end
 			if not attach(from.bag, from.slot, row.id, from.count) then
 				problem = "it could not be attached"
 				break
 			end
 		end
-		if problem then table.insert(job.problems, ns.ItemName(row.id) .. ": " .. problem) end
+		if problem then problemWith(row, problem) end
 	end
 	sendLetter()
 end
@@ -159,12 +187,13 @@ local function finish(failure)
 	done.ticker:Cancel()
 	job = nil
 	ClearCursor()
-	if ns.mailOpen then
+	if done.name and ns.mailOpen then
 		ClearSendMail()
 		SetSendMailShowing(SendMailFrame:IsShown())
 	end
 	Tracker.Snapshot()
-	local text = done.sent == 0 and "Nothing was sent."
+	local text = not done.name and ("Took %d items out of the bank. Open a mailbox to send them."):format(done.sent)
+		or done.sent == 0 and "Nothing was sent."
 		or ("Sent %d items to %s in %d letter%s. Ready to pick up at a mailbox."):format(
 			done.sent, done.name, done.letters, done.letters == 1 and "" or "s")
 	if failure then text = text .. " Stopped: " .. failure .. "." end
@@ -184,18 +213,28 @@ local function step()
 	end
 end
 
--- rows: { { id =, send = } }
+local function begin(run)
+	job.letter, job.count, job.slots, job.problems, job.sent, job.letters = {}, 0, {}, {}, 0, 0
+	job.thread = coroutine.create(run)
+	say("Working...")
+	job.ticker = C_Timer.NewTicker(STEP, step)
+end
+
+-- Bank to bags. rows: { { id =, here = } }
+function Sender.Withdraw(rows)
+	if job or not ns.bankOpen or #rows == 0 then return false end
+	job = { rows = rows }
+	begin(runWithdraw)
+	return true
+end
+
+-- Bags to mail. rows: { { id =, send = } }
 function Sender.Start(key, rows)
 	if job or not ns.mailOpen or #rows == 0 then return false end
 	assert(key ~= ns.meKey, "cannot mail yourself")
-	job = {
-		key = key, name = ns.db.chars[key].name, rows = rows,
-		letter = {}, count = 0, slots = {}, problems = {}, sent = 0, letters = 0,
-	}
-	job.thread = coroutine.create(run)
+	job = { key = key, name = ns.db.chars[key].name, rows = rows }
 	SetSendMailShowing(true)
-	say("Sending...")
-	job.ticker = C_Timer.NewTicker(STEP, step)
+	begin(runMail)
 	return true
 end
 

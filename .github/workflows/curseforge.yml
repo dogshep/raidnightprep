@@ -1,0 +1,58 @@
+# Uploads the add-on to CurseForge. Only runs when somebody starts it by hand:
+# no push, merge or tag does. Needs a repository secret called CF_API_KEY.
+name: CurseForge release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to upload, the same as in the .toc
+        required: true
+      type:
+        description: Release type
+        type: choice
+        options: [beta, release, alpha]
+        default: beta
+      publish:
+        description: Really upload. Without this it only tests the key and the zip
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # to tag what was uploaded
+
+concurrency: curseforge
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      TYPE: ${{ inputs.type }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refuse a version that was uploaded before
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"; then
+            echo "::error::v$VERSION was uploaded before. Raise the version first."
+            exit 1
+          fi
+      - name: Run the tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+          lua5.1 tests/run.lua
+      - name: Test the key and the zip
+        if: ${{ !inputs.publish }}
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        run: python3 tools/release.py check
+      - name: Upload
+        if: ${{ inputs.publish }}
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        run: python3 tools/release.py publish "$VERSION" "$TYPE"
+      - name: Tag it
+        if: ${{ inputs.publish }}
+        run: git tag "v$VERSION" && git push origin "v$VERSION"

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27345c"/><stop offset="1" stop-color="#121830"/></linearGradient>
+    <linearGradient id="brew" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a4d"/><stop offset="1" stop-color="#c4243f"/></linearGradient>
+    <clipPath id="flask"><path d="M168 118V166A92 92 0 1 0 232 166V118Z"/></clipPath>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <g clip-path="url(#flask)">
+    <rect x="90" y="100" width="220" height="260" fill="#e9f0ff" opacity=".16"/>
+    <path d="M90 214Q145 196 200 214T310 214V360H90Z" fill="url(#brew)"/>
+  </g>
+  <path d="M168 118V166A92 92 0 1 0 232 166V118" fill="none" stroke="#eef3ff" stroke-width="13" stroke-linejoin="round"/>
+  <rect x="150" y="100" width="100" height="22" rx="9" fill="#eef3ff"/>
+  <path d="M176 100V66Q176 56 186 56H214Q224 56 224 66V100Z" fill="#b98046"/>
+  <path d="M154 258L190 293L252 226" fill="none" stroke="#fff" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

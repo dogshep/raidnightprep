@@ -6,8 +6,8 @@ local Tracker = {}
 ns.Tracker = Tracker
 
 local SUBJECT = "Raid Night Prep #"
+local ARRIVAL = 3600
 local MAIL_LIFE = 31 * 24 * 3600 -- the game returns or deletes mail before this
-local bankOpen = false
 
 local function fullName()
 	local first, surname = UnitNameUnmodified("player")
@@ -30,32 +30,107 @@ local function side()
 	return table.concat(parts, "/")
 end
 
-function Tracker.DefaultLists()
-	local lists = {}
-	for name, items in pairs(ns.DEFAULT_LISTS) do
-		lists[name] = {}
-		for i, item in ipairs(items) do lists[name][i] = { id = item[1], want = item[2] } end
+-- A fresh copy of a starter list, or nil when there is none with that name.
+function Tracker.Starter(name)
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			if spec.name == name then
+				local list = {}
+				for i, item in ipairs(spec) do list[i] = { id = item[1], want = item[2] } end
+				return list
+			end
+		end
 	end
-	return lists
+end
+
+-- The number an item gets when it is added: what the starter lists use, or 20.
+function Tracker.UsualWant(id)
+	for _, specs in pairs(ns.STARTERS) do
+		for _, spec in ipairs(specs) do
+			for _, item in ipairs(spec) do
+				if item[1] == id then return item[2] end
+			end
+		end
+	end
+	return 20
+end
+
+-- Points in each talent tree, read the way the game's talent window does. The game's
+-- own "current specialization" always says the first tree in Forever.
+local function talentTrees()
+	local config = C_ClassTalents.GetActiveConfigID()
+		or C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
+	local tree = C_Traits.GetConfigInfo(config).treeIDs[1]
+	local groups = C_Traits.GetGroupDisplayInfoByTreeID(tree)
+	table.sort(groups, function(a, b) return a.orderIndex < b.orderIndex end)
+	local ids, spent, trees = {}, {}, {}
+	for i, group in ipairs(groups) do ids[i] = group.groupID end
+	for _, info in ipairs(C_Traits.GetGroupCurrencyInfo(config, ids)) do -- skips trees without points
+		spent[info.traitNodeGroupID] = info.currencyInfos[1] and info.currencyInfos[1].spent
+	end
+	for i, group in ipairs(groups) do trees[i] = { name = group.displayName, spent = spent[group.groupID] or 0 } end
+	return trees
+end
+
+-- The starter list that fits this character, or nil when the talents do not tell.
+function Tracker.SpecList()
+	local specs = ns.STARTERS[ns.me.class]
+	local ok, trees = pcall(talentTrees)
+	return specs and ok and Core.SpecList(specs, trees) or nil
+end
+
+-- Names of the lists the player has, in a fixed order.
+function Tracker.ListNames()
+	local names = {}
+	for name in pairs(ns.db.lists) do names[#names + 1] = name end
+	table.sort(names)
+	return names
+end
+
+-- Pick a list for a raider or drop it. The first pick makes the player's own copy.
+function Tracker.UseList(key, name, on)
+	if on and not ns.db.lists[name] then ns.db.lists[name] = Tracker.Starter(name) or {} end
+	ns.db.chars[key].use[name] = on or nil
+	Tracker.Snapshot()
+end
+
+-- Changes to lists that were saved by an older version.
+local function upgrade(db)
+	if (db.version or 1) < 2 then -- the first lists had the plain rum by mistake
+		for _, list in pairs(db.lists) do
+			local has = false
+			for _, item in ipairs(list) do has = has or item.id == 21151 end
+			for i = #list, 1, -1 do
+				if list[i].id == 17048 then
+					if has then table.remove(list, i) else list[i].id = 21151 end
+				end
+			end
+		end
+	end
+	db.version = 2
 end
 
 function Tracker.Load()
 	local db = RaidNightPrepDB or {}
 	RaidNightPrepDB = db
-	db.version = 1
 	db.nextTag = db.nextTag or 1
 	db.chars = db.chars or {}
-	db.lists = db.lists or Tracker.DefaultLists()
+	db.lists = db.lists or {}
+	upgrade(db)
 	ns.db = db
 
 	local key = UnitGUID("player")
-	local me = db.chars[key] or { bags = {}, bank = {}, mail = {}, use = {} }
-	me.name, me.side = fullName(), side()
+	local me = db.chars[key] or { bags = {}, bank = {}, mail = {}, waiting = {}, use = {} }
+	me.name, me.side, me.class = fullName(), side(), select(2, UnitClass("player"))
 	db.chars[key] = me
 	ns.meKey, ns.me = key, me
 
 	local cutoff = time() - MAIL_LIFE
 	for _, char in pairs(db.chars) do
+		char.waiting = char.waiting or {}
+		for id, waiting in pairs(char.waiting) do
+			if waiting.at < cutoff then char.waiting[id] = nil end
+		end
 		for i = #char.mail, 1, -1 do
 			if char.mail[i].sentAt < cutoff then table.remove(char.mail, i) end
 		end
@@ -65,11 +140,10 @@ end
 local function lastBag()
 	return NUM_TOTAL_EQUIPPED_BAG_SLOTS or 4
 end
-Tracker.LastBag = lastBag
 
--- Calls fn(bag, slot, info) for every filled bag slot.
-function Tracker.EachSlot(fn)
-	for bag = 0, lastBag() do
+-- Calls fn(bag, slot, info) for every filled slot, in the bags unless told otherwise.
+function Tracker.EachSlot(fn, first, last)
+	for bag = first or 0, last or lastBag() do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info then fn(bag, slot, info) end
@@ -77,8 +151,9 @@ function Tracker.EachSlot(fn)
 	end
 end
 
--- itemID -> stacks that can be mailed right now.
-function Tracker.Mailable()
+-- itemID -> stacks that can be mailed right now. With `inBank`, the ones in the open bank.
+function Tracker.Mailable(inBank)
+	local tabs = Enum.BagIndex
 	local stacks, totals = {}, {}
 	Tracker.EachSlot(function(bag, slot, info)
 		if not info.isBound and not info.isLocked then
@@ -87,12 +162,12 @@ function Tracker.Mailable()
 			table.insert(stacks[id], { bag = bag, slot = slot, count = info.stackCount })
 			totals[id] = (totals[id] or 0) + info.stackCount
 		end
-	end)
+	end, inBank and tabs.CharacterBankTab_1, inBank and tabs.CharacterBankTab_9)
 	return totals, stacks
 end
 
 function Tracker.SetBankOpen(open)
-	bankOpen = open
+	ns.bankOpen = open
 	if open then Tracker.Snapshot() end
 end
 
@@ -103,18 +178,21 @@ function Tracker.Snapshot()
 		bags[info.itemID] = (bags[info.itemID] or 0) + info.stackCount
 	end)
 	me.bags = bags
-	-- The bank may read as empty until it has been opened, so a stored number only
-	-- changes while it is open, or the first time.
-	if bankOpen or not me.bankSeen then
-		local bank = {}
-		for _, list in pairs(ns.db.lists) do
-			for _, item in ipairs(list) do
-				local n = C_Item.GetItemCount(item.id, true) - C_Item.GetItemCount(item.id)
-				if n > 0 then bank[item.id] = n end
-			end
+	-- The bank may read as empty until it has been opened, so a stored number is only
+	-- lowered while it is open. Everything in it is noted then, so an item that joins a
+	-- list later is known at once.
+	if ns.bankOpen then
+		local tabs = Enum.BagIndex
+		me.bank = {}
+		Tracker.EachSlot(function(_, _, info)
+			me.bank[info.itemID] = (me.bank[info.itemID] or 0) + info.stackCount
+		end, tabs.CharacterBankTab_1, tabs.CharacterBankTab_9)
+	end
+	for _, list in pairs(ns.db.lists) do
+		for _, item in ipairs(list) do
+			local n = C_Item.GetItemCount(item.id, true) - C_Item.GetItemCount(item.id)
+			if n > 0 then me.bank[item.id] = n end
 		end
-		me.bank = bank
-		if bankOpen then me.bankSeen = true end
 	end
 	me.updated = time()
 end
@@ -137,24 +215,55 @@ local function dropLetter(char, tag)
 	end
 end
 
+-- Bought items come by mail. They count as on their way from the moment they are paid.
+function Tracker.Bought(id, count)
+	ns.me.waiting[id] = { count = Core.Waiting(ns.me, id) + count, at = time() }
+end
+
+local lastInbox -- itemID -> count at the previous look, since the mailbox was opened
+
+function Tracker.MailOpened() lastInbox = nil end
+
+-- Items in letters that are not from this add-on. What is gone since the last look was
+-- taken. What was bought but is not there yet gets an hour to arrive.
+local function scanLoose(inbox, complete)
+	local waiting, before = ns.me.waiting, lastInbox or {}
+	local ids = {}
+	for id in pairs(inbox) do ids[id] = true end
+	for id in pairs(waiting) do ids[id] = true end
+	for id in pairs(ids) do
+		local now = inbox[id] or 0
+		local taken = math.max(0, (before[id] or 0) - now)
+		local count = math.max(Core.Waiting(ns.me, id) - taken, now)
+		local at = waiting[id] and waiting[id].at or time()
+		if complete and time() - at > ARRIVAL then count = now end
+		waiting[id] = count > 0 and { count = count, at = at } or nil
+	end
+	lastInbox = inbox
+end
+
 -- Match the open inbox with the letters we know about.
 function Tracker.ScanInbox()
 	local shown, total = GetInboxNumItems()
-	local present = {}
+	local present, loose = {}, {}
 	for i = 1, shown do
-		local _, _, _, subject, _, _, _, _, _, returned = GetInboxHeaderInfo(i)
+		local _, _, _, subject, _, cod, _, _, _, returned = GetInboxHeaderInfo(i)
 		local tag = subject and tonumber(subject:match("^" .. SUBJECT .. "(%d+)$"))
+		local items = {}
 		if tag and returned then
 			for _, char in pairs(ns.db.chars) do dropLetter(char, tag) end
 		elseif tag then
-			local items = {}
+			present[tag] = items
+		end
+		if not tag or returned then items = loose end
+		if (cod or 0) == 0 then -- an item that still has to be paid for does not count
 			for a = 1, ATTACHMENTS_MAX_RECEIVE do
 				local _, id, _, count = GetInboxItem(i, a)
 				if id then items[id] = (items[id] or 0) + count end
 			end
-			present[tag] = items
 		end
 	end
+	scanLoose(loose, shown == total)
 	local mail = ns.me.mail
 	for i = #mail, 1, -1 do
 		local letter = mail[i]
@@ -210,7 +319,7 @@ end
 function Tracker.Rows()
 	local key = Tracker.Viewed()
 	if not key then return {}, nil end
-	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), ns.LIST_NAMES, ns.SOULBOUND), key
+	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), ns.SOULBOUND), key
 end
 
 -- Lists ------------------------------------------------------------------------------
@@ -219,7 +328,7 @@ end
 function Tracker.SetWant(id, want, use, mustExist)
 	want = math.max(0, math.min(9999, math.floor(want)))
 	for name in pairs(use) do
-		local list, found = ns.db.lists[name], false
+		local list, found = ns.db.lists[name] or {}, false
 		for i = #list, 1, -1 do
 			if list[i].id == id then
 				found = true
@@ -231,4 +340,26 @@ function Tracker.SetWant(id, want, use, mustExist)
 		end
 	end
 	Tracker.Snapshot()
+end
+
+-- Items the add box can find: the known names, and whatever any of
+-- my characters carries. itemID -> names, the game's own name first.
+function Tracker.Findable()
+	local names = {}
+	local function add(id, name)
+		if not names[id] then
+			names[id] = { C_Item.GetItemNameByID(id) }
+			if not names[id][1] then C_Item.RequestLoadItemDataByID(id) end
+		end
+		if name and name ~= names[id][1] then table.insert(names[id], name) end
+	end
+	for id, name in pairs(ns.NAMES) do add(id, name) end
+	for _, char in pairs(ns.db.chars) do
+		for id in pairs(char.bags) do add(id) end
+		for id in pairs(char.bank) do add(id) end
+	end
+	for id, known in pairs(names) do
+		if not known[1] then names[id] = nil end
+	end
+	return names
 end
