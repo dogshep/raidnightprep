@@ -4,10 +4,10 @@
 
 | Field | Type | Notes |
 |---|---|---|
-| `version` | number | 1 |
+| `version` | number | 2. Going from 1 to 2 replaces item 17048 with 21151 in saved lists |
 | `nextTag` | number | next letter number, never reused |
 | `chars` | map GUID to Character | |
-| `lists` | map list name to array of ListItem | copied from `Lists.lua` on first run |
+| `lists` | map list name to array of ListItem | copied from `Lists.lua` when a list is missing; saved lists are never replaced |
 | `sendTo` | GUID or nil | raider last chosen |
 | `point` | array | window position |
 

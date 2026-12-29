@@ -5,8 +5,9 @@ local Core, Tracker, Sender = ns.Core, ns.Tracker, ns.Sender
 local UI = {}
 ns.UI = UI
 
-local WIDTH, ROW, VISIBLE = 590, 22, 20
+local WIDTH, ROW, VISIBLE = 610, 22, 20
 local STATUS_X = 298 -- the status column takes the rest of the row
+local MATCHES = 8 -- most suggestions the add box shows
 local frame
 local lines = {}
 local skip = {} -- itemID -> true when unticked, until the window closes
@@ -14,7 +15,7 @@ local skip = {} -- itemID -> true when unticked, until the window closes
 function ns.ItemName(id)
 	local name = C_Item.GetItemNameByID(id)
 	if not name then C_Item.RequestLoadItemDataByID(id) end
-	return name or ns.DEFAULT_NAMES[id] or ("Item " .. id)
+	return name or ns.DEFAULT_NAMES[id] or ns.CATALOGUE[id] or ("Item " .. id)
 end
 
 local GREEN, BLUE, YELLOW, ORANGE, RED, GREY =
@@ -33,6 +34,7 @@ local function statusText(row)
 		if row.here > 0 then text = text .. ORANGE .. ", " .. row.here .. " in bank|r" end
 		return text
 	end
+	if row.here > 0 and skip[row.id] then return GREY .. "Not ticked, " .. row.here .. " in bank|r" end
 	if row.here > 0 then return ORANGE .. "Take " .. row.here .. " out of this bank|r" end
 	local other = row.others[1]
 	if other then
@@ -64,16 +66,157 @@ local function rowTooltip(line)
 	GameTooltip:Show()
 end
 
+-- Editing the lists ------------------------------------------------------------------
+
+local removed = {} -- itemID -> its number, so adding it again brings that back
+
+-- The bottom line of the window. Moving items has the first say in it.
+local function say(text)
+	if not Sender.Running() then Sender.status = text end
+end
+
+-- The ticked lists, and their names as text. Nil when there are none to edit.
+local function ticked()
+	local key = Tracker.Viewed()
+	local use, names = key and ns.db.chars[key].use or {}, {}
+	for _, name in ipairs(ns.LIST_NAMES) do
+		if use[name] then names[#names + 1] = name end
+	end
+	if #names == 0 then
+		say(key and "Tick a list first." or "Tick \"This character raids\" on your main first.")
+		return
+	end
+	return use, table.concat(names, " and ") .. (#names > 1 and " lists" or " list")
+end
+
+local function lineFor(id)
+	for i, line in ipairs(lines) do
+		if line.row and line.row.id == id then return line, i end
+	end
+end
+
+-- Scroll to an item and put the cursor in its number.
+local function editNumber(id)
+	local line, i = lineFor(id)
+	if not line then return end
+	local view = frame.scroll:GetHeight()
+	frame.scroll:UpdateScrollChildRect()
+	frame.scroll:SetVerticalScroll(math.max(0, math.min((i - 1) * ROW, #Tracker.Rows() * ROW - view)))
+	line.want:SetFocus()
+	line.want:HighlightText()
+end
+
+local function addItem(id)
+	local use, where = ticked()
+	if use then
+		if lineFor(id) then
+			say(ns.ItemName(id) .. " is already here. Change its number.")
+		else
+			Tracker.SetWant(id, removed[id] or 20, use)
+			say(("Added %s to the %s. Type how many you want."):format(ns.ItemName(id), where))
+		end
+	end
+	ns.Changed()
+	if use then editNumber(id) end
+end
+
+-- A number being typed counts as soon as something else is clicked.
+local function finishEdit()
+	for _, line in ipairs(lines) do
+		if line.want:HasFocus() then line.want:ClearFocus() end
+	end
+end
+
+local function removeItem(row)
+	local use, where = ticked()
+	if not use then return end
+	removed[row.id] = row.want
+	Tracker.SetWant(row.id, 0, use)
+	say(("Removed %s from the %s. Add it again to undo."):format(ns.ItemName(row.id), where))
+	ns.Changed()
+end
+
 -- Add whatever item is on the cursor to the ticked lists.
 local function dropItem()
+	finishEdit()
 	local kind, id = GetCursorInfo()
 	if kind ~= "item" then return end
 	ClearCursor()
-	local key = Tracker.Viewed()
-	if not key then return end
-	Tracker.SetWant(id, 20, ns.db.chars[key].use)
-	ns.Print(("Added %s with a target of 20. Change the number in the list."):format(ns.ItemName(id)))
-	ns.Changed()
+	addItem(id)
+end
+
+-- What the text in the add box could mean, best guess first.
+local function matches(text)
+	local id = tonumber(text:match("^%s*(%d+)%s*$"))
+	if id then
+		return C_Item.DoesItemExistByID(id) and { { id = id, name = ns.ItemName(id) } } or {}
+	end
+	return Core.Search(Tracker.Findable(), text, MATCHES)
+end
+
+local function showMatches()
+	local list, text = frame.matches, frame.add:GetText()
+	local found = matches(text)
+	for i, button in ipairs(list.buttons) do
+		local item = found[i]
+		button.id = item and item.id
+		if item then
+			button.icon:SetTexture(C_Item.GetItemIconByID(item.id))
+			button.text:SetText(item.name)
+		elseif i == 1 then
+			button.icon:SetTexture(nil)
+			button.text:SetText(GREY .. "Not found. Drag it here, or type its item ID.|r")
+		end
+		button:SetShown(item ~= nil or i == 1)
+	end
+	list:SetHeight(math.max(1, #found) * ROW + 8)
+	list:SetShown(text:find("%S") ~= nil and frame.add:HasFocus())
+end
+
+local function pick(id)
+	if not id then return end
+	frame.add:SetText("")
+	frame.add:ClearFocus()
+	frame.matches:Hide()
+	addItem(id)
+end
+
+local function makeAddBox()
+	local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+	box:SetSize(250, 20)
+	box:SetPoint("TOPRIGHT", -16, -56)
+	box:SetAutoFocus(false)
+	box.Instructions:SetText("Add an item: type its name")
+	box:HookScript("OnEditFocusGained", showMatches)
+	box:HookScript("OnEditFocusLost", function() frame.matches:Hide() end)
+	box:HookScript("OnTextChanged", showMatches)
+	box:SetScript("OnEnterPressed", function() pick(frame.matches.buttons[1].id) end)
+	frame.add = box
+
+	local list = CreateFrame("Frame", nil, frame, "TooltipBackdropTemplate")
+	list:SetFrameStrata("DIALOG")
+	list:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
+	list:SetWidth(290)
+	list:EnableMouse(true)
+	list.buttons = {}
+	for i = 1, MATCHES do
+		local button = CreateFrame("Button", nil, list)
+		button:SetSize(282, ROW)
+		button:SetPoint("TOPLEFT", 4, -4 - (i - 1) * ROW)
+		button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		button.icon = button:CreateTexture(nil, "ARTWORK")
+		button.icon:SetSize(18, 18)
+		button.icon:SetPoint("LEFT", 4, 0)
+		button.text = button:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		button.text:SetPoint("LEFT", 28, 0)
+		button.text:SetPoint("RIGHT", -4, 0)
+		button.text:SetJustifyH("LEFT")
+		button.text:SetWordWrap(false)
+		button:SetScript("OnClick", function(self) pick(self.id) end)
+		list.buttons[i] = button
+	end
+	list:Hide()
+	frame.matches = list
 end
 
 local function makeLine(parent, index)
@@ -115,24 +258,53 @@ local function makeLine(parent, index)
 	line.want:SetAutoFocus(false)
 	line.want:SetNumeric(true)
 	line.want:SetMaxLetters(4)
-	line.want:SetScript("OnEnterPressed", function(self)
-		local want, key = tonumber(self:GetText()), Tracker.Viewed()
+	-- Enter or clicking elsewhere keeps the new number, Escape puts the old one back.
+	line.want:SetScript("OnEditFocusGained", function(self) self.row = line.row end)
+	line.want:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	line.want:SetScript("OnEscapePressed", function(self)
+		self.row = nil
 		self:ClearFocus()
-		if want and key then
-			Tracker.SetWant(line.row.id, want, ns.db.chars[key].use, true)
-			ns.Changed()
-		end
 	end)
-	line.want:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	line.want:SetScript("OnEditFocusLost", function(self)
-		if line.row then self:SetText(line.row.want) end
+		local row, want, key = self.row, tonumber(self:GetText()), Tracker.Viewed()
+		self.row = nil
+		if row and key and want == 0 then
+			removeItem(row)
+		elseif row and key and want and want ~= row.want then
+			Tracker.SetWant(row.id, want, ns.db.chars[key].use, true)
+			say("")
+			ns.Changed()
+		elseif line.row then
+			self:SetText(line.row.want)
+		end
 	end)
 
 	line.status = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	line.status:SetPoint("LEFT", STATUS_X, 0)
-	line.status:SetWidth(WIDTH - 50 - STATUS_X)
+	line.status:SetWidth(WIDTH - 50 - STATUS_X - 24)
 	line.status:SetJustifyH("LEFT")
 	line.status:SetWordWrap(false)
+
+	line.remove = CreateFrame("Button", nil, line, "UIPanelCloseButtonNoScripts")
+	line.remove:SetSize(16, 16)
+	line.remove:SetPoint("RIGHT", -2, 0)
+	line.remove:SetAlpha(0.5)
+	line.remove:SetScript("OnEnter", function(self)
+		self:SetAlpha(1)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Remove from the ticked lists")
+		GameTooltip:Show()
+	end)
+	line.remove:SetScript("OnLeave", function(self)
+		self:SetAlpha(0.5)
+		GameTooltip:Hide()
+	end)
+	line.remove:SetScript("OnClick", function()
+		local row = line.row
+		if line.want:HasFocus() then line.want.row = nil end -- no use for its new number
+		finishEdit()
+		removeItem(row)
+	end)
 	return line
 end
 
@@ -160,14 +332,14 @@ local function setRaider(on)
 	ns.Changed()
 end
 
--- What one click would mail.
-local function sendable(rows)
+-- What one click would move: "here" is bank to bags, "send" is bags to mail.
+local function movable(rows, what)
 	local out, items, unticked = {}, 0, false
 	for _, row in ipairs(rows) do
-		if row.send > 0 and not skip[row.id] then
+		if row[what] > 0 and not skip[row.id] then
 			out[#out + 1] = row
-			items = items + row.send
-		elseif row.send > 0 then
+			items = items + row[what]
+		elseif row[what] > 0 then
 			unticked = true
 		end
 	end
@@ -175,12 +347,18 @@ local function sendable(rows)
 end
 
 local function onSend()
+	finishEdit()
 	if Sender.Running() then
 		Sender.Stop()
 		return
 	end
 	local rows, key = Tracker.Rows()
-	if key and key ~= ns.meKey then Sender.Start(key, (sendable(rows))) end
+	if not key or key == ns.meKey then return end
+	if ns.bankOpen then
+		Sender.Withdraw((movable(rows, "here")))
+	else
+		Sender.Start(key, (movable(rows, "send")))
+	end
 end
 
 local function create()
@@ -223,8 +401,10 @@ local function create()
 	frame.raider:SetPoint("TOPLEFT", 280, -29)
 	frame.lists = {}
 	for i, name in ipairs(ns.LIST_NAMES) do
-		frame.lists[name] = makeCheck(frame, name .. " list", 14 + (i - 1) * 100, function(on) setList(name, on) end)
+		frame.lists[name] = makeCheck(frame, name, 14 + (i - 1) * 76, function(on) setList(name, on) end)
 	end
+
+	makeAddBox()
 
 	frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
 	frame.scroll:SetPoint("TOPLEFT", 14, -82)
@@ -273,7 +453,7 @@ function UI.Refresh()
 		line.held:SetText(row.held)
 		if not line.want:HasFocus() then line.want:SetText(row.want) end
 		line.status:SetText(statusText(row))
-		line.check:SetShown(row.send > 0)
+		line.check:SetShown(row.send > 0 or row.here > 0)
 		line.check:SetChecked(not skip[row.id])
 		if row.short == 0 then ready = ready + 1 end
 		line:Show()
@@ -287,12 +467,12 @@ function UI.Refresh()
 	if not raider then
 		frame.empty:SetText("Log in to your main, type /rnp and tick \"This character raids\".\n\nThen come back here.")
 	elseif #rows == 0 then
-		frame.empty:SetText("Tick a list above.")
+		frame.empty:SetText(next(raider.use) and "This list is empty. Add an item above." or "Tick a list above.")
 	else
 		frame.empty:SetText("")
 	end
 
-	local _, items, unticked = sendable(rows)
+	local _, items, unticked = movable(rows, ns.bankOpen and "here" or "send")
 	if Sender.Running() then
 		frame.send:SetText("Stop")
 		frame.send:SetEnabled(true)
@@ -300,8 +480,12 @@ function UI.Refresh()
 		frame.send:SetText(raider and ("%d of %d ready"):format(ready, #rows) or "Nothing to do yet")
 		frame.send:SetEnabled(false)
 	elseif items == 0 then
-		frame.send:SetText(unticked and "Tick an item to send it" or "Nothing to send from this character")
+		frame.send:SetText(unticked and "Tick an item to move it"
+			or ns.bankOpen and "Nothing to take out of this bank" or "Nothing to send from this character")
 		frame.send:SetEnabled(false)
+	elseif ns.bankOpen then
+		frame.send:SetText(("Take %d items out of the bank"):format(items))
+		frame.send:SetEnabled(true)
 	elseif not ns.mailOpen then
 		frame.send:SetText(("Open a mailbox to send %d items"):format(items))
 		frame.send:SetEnabled(false)
@@ -310,7 +494,7 @@ function UI.Refresh()
 		frame.send:SetEnabled(true)
 	end
 	frame.status:SetText(Sender.status ~= "" and Sender.status
-		or "Drag an item here to add it. Set a number to 0 to remove it.")
+		or "Add items with the box above, or drag them here. Click a number to change it.")
 end
 
 function UI.Show()
@@ -325,19 +509,19 @@ function UI.Toggle()
 	if frame and frame:IsShown() then frame:Hide() else UI.Show() end
 end
 
--- At a mailbox: open by itself, but only when there is something to send.
-function UI.OnMailShow()
+-- At a mailbox or a bank: open by itself, but only when there is something to do there.
+function UI.OnArrive(what)
 	local rows, key = Tracker.Rows()
-	if key and key ~= ns.meKey and select(2, sendable(rows)) > 0 then
-		UI.openedByMail = not (frame and frame:IsShown())
+	if key and key ~= ns.meKey and select(2, movable(rows, what)) > 0 then
+		UI.openedItself = not (frame and frame:IsShown())
 		UI.Show()
 	else
 		UI.Refresh()
 	end
 end
 
-function UI.OnMailClosed()
-	if UI.openedByMail and frame then frame:Hide() end
-	UI.openedByMail = nil
+function UI.OnLeave()
+	if UI.openedItself and frame then frame:Hide() end
+	UI.openedItself = nil
 	UI.Refresh()
 end

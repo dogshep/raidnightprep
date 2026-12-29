@@ -1,0 +1,1 @@
+Tops up your main's raid consumables from your bank characters in one click: it does the math, empties the bank, splits stacks and mails exactly what is missing.

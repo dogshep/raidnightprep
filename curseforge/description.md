@@ -1,0 +1,43 @@
+## Stop doing raid math on your bank character
+
+You keep a list of flasks, elixirs and potions that your raider should have. Before every raid you log in to your bank character, compare, subtract, split stacks and mail. Raid Night Prep does that part for you.
+
+## How it works
+
+1. On the character that raids, type `/rnp`, tick **This character raids** and pick a list.
+2. On a bank character, visit a banker. If its bank holds something your raider is short of, the checklist opens. One click moves exactly that into your bags.
+3. Visit a mailbox. One click mails exactly the difference, splitting stacks and using as many letters as it takes.
+
+Nothing is moved or mailed until you click. Untick an item to leave it out this time.
+
+## Features
+
+- **Counts everything once.** Bags, bank and letters on the way are all included, so a second bank character does not send the same items again.
+- **Shows where things are.** Each row says ready, how many can be sent, which character has it, or how many you still have to buy or craft.
+- **Lists you can edit in seconds.** Type part of a name in the box to add an item, even one you do not own yet. Click a number to change it, click the x to remove an item, or drag an item onto the window.
+- **Starter lists for DPS (melee), Tank, Healer and Caster.** Tick more than one and the larger number counts.
+- **Several raiders and several bank characters.** Click the name at the top to switch raider.
+- **Checks each letter before it goes out**, and stops if the attachments do not match the plan.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/rnp` or `/raidprep` | Show or hide the checklist |
+| `/rnp status` | One line per raider |
+| `/rnp check` | Test that everything the add-on needs is there |
+| `/rnp add <item link or ID> <number> [list name]` | Add or change an item. Without a list name it uses the ticked lists |
+| `/rnp stop` | Stop sending or taking out |
+| `/rnp clearmail` | Forget letters on the way to the raider shown |
+| `/rnp forget <full name>` | Forget a character |
+| `/rnp reset confirm` | Put the starter lists back |
+
+## Good to know
+
+- Log in once on each character so the add-on knows what it carries. Open its bank once too.
+- It works between characters on the same game account and faction.
+- Soulbound items such as R.O.I.D.S. can be on a list, but they cannot be mailed.
+- The starter lists are a starting point. Change them to fit your raid.
+- The window is in English. Item names appear in your game's language.
+
+Found a problem? Run `/rnp check` and include any line marked FAILED in your report.

@@ -30,20 +30,29 @@ function on.BAG_UPDATE_DELAYED()
 	ns.Changed()
 end
 
-function on.BANKFRAME_OPENED() Tracker.SetBankOpen(true) ns.Changed() end
-function on.BANKFRAME_CLOSED() Tracker.SetBankOpen(false) end
+function on.BANKFRAME_OPENED()
+	Tracker.SetBankOpen(true)
+	UI.OnArrive("here")
+end
+
+function on.BANKFRAME_CLOSED()
+	if not ns.bankOpen then return end -- can fire twice
+	Tracker.SetBankOpen(false)
+	Sender.Stop("the bank closed")
+	UI.OnLeave()
+end
 
 function on.MAIL_SHOW()
 	ns.mailOpen = true
 	Tracker.Snapshot()
-	UI.OnMailShow()
+	UI.OnArrive("send")
 end
 
 function on.MAIL_CLOSED()
 	if not ns.mailOpen then return end -- can fire twice
 	ns.mailOpen = false
 	Sender.Stop("the mailbox closed")
-	UI.OnMailClosed()
+	UI.OnLeave()
 end
 
 function on.MAIL_INBOX_UPDATE()
@@ -70,8 +79,8 @@ function commands.help()
 	print("  /rnp  show or hide the checklist")
 	print("  /rnp check  test that everything the add-on needs is there")
 	print("  /rnp status  one line per raider")
-	print("  /rnp add <item link or ID> <number> [dps or tank]  add or change an item")
-	print("  /rnp stop  stop sending")
+	print("  /rnp add <item link or ID> <number> [list name]  add or change an item")
+	print("  /rnp stop  stop sending or taking out")
 	print("  /rnp clearmail  forget letters on the way to the raider shown")
 	print("  /rnp forget <full name>  forget a character")
 	print("  /rnp reset confirm  put the built-in lists back")
@@ -102,6 +111,7 @@ function commands.check()
 	line(ns.me.name and ns.me.name ~= "", "this character is \"" .. tostring(ns.me.name) .. "\", mail will use that name")
 	line(SendMail and ClickSendMailItemButton and ClearSendMail and GetSendMailItem and SetSendMailShowing, "mail functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
+	line(Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and Enum.BagIndex.CharacterBankTab_9, "bank tabs")
 	local waiting, different = 0, 0
 	for id, expected in pairs(ns.DEFAULT_NAMES) do
 		local name = C_Item.GetItemNameByID(id)
@@ -129,10 +139,11 @@ function commands.add(rest)
 	want = tonumber(want)
 	local use = {}
 	for _, name in ipairs(ns.LIST_NAMES) do
-		if list == "" or (list and list:lower() == name:lower()) then use[name] = true end
+		if list and list:lower() == name:lower() then use[name] = true end
 	end
+	if list == "" and Tracker.Viewed() then use = ns.db.chars[Tracker.Viewed()].use end
 	if not id or not want or not next(use) then
-		ns.Print("Use: /rnp add <item link or ID> <number> [dps or tank]")
+		ns.Print("Use: /rnp add <item link or ID> <number> [" .. table.concat(ns.LIST_NAMES, ", ") .. "]")
 		return
 	end
 	Tracker.SetWant(id, want, use)

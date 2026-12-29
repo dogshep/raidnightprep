@@ -4,7 +4,7 @@ A World of Warcraft: Forever add-on that tops up your main's raid consumables fr
 
 ## Set up once
 1. Copy the `RaidNightPrep` folder into `World of Warcraft\_forever_\Interface\AddOns`.
-2. Log in to your main, type `/rnp`, tick **This character raids** and pick the DPS or Tank list (or both, then the larger number counts).
+2. Log in to your main, type `/rnp`, tick **This character raids** and pick a list: DPS (melee), Tank, Healer or Caster. With more than one, the larger number counts.
 3. Log out normally, so the game saves what your main has.
 
 ## Before a raid
@@ -12,17 +12,28 @@ Open a mailbox on a bank toon. If your main is short of something this toon has,
 Click **Send**. It splits stacks, fills as many letters as needed and mails exactly the difference.
 Letters on the way count as covered, so a second bank toon does not send the same again.
 
+At a banker the checklist opens too, if this toon's bank has something your main still needs. One click moves exactly
+that into the bags, ready to send.
+
 The checklist works anywhere with `/rnp`: it shows which toon has what, and what you still have to buy or craft.
-Change a number in the list, set it to 0 to remove the item, or drag an item onto the window to add it.
+
+## Change the lists
+- **Add**: type part of a name in the box at the top right and click the item, or press Enter for the first one. You do not
+  need to own it. An item ID works too, and so does dragging an item onto the window.
+- **Change**: click a number and type.
+- **Remove**: click the x at the end of the row.
+
+Changes go to the lists that are ticked. The starter lists are only a start: they are yours to edit.
 
 ## Good to know
 - R.O.I.D.S., Ground Scorpok Assay and Lung Juice Cocktail are soulbound and cannot be mailed.
-- Items in a bank toon's bank have to be taken out first. The list tells you how many.
 - Mail between your own characters arrives at once. It counts as "in the mail" until your main takes it out.
 - `/rnp help` lists all commands. `/rnp check` tests that everything the add-on needs is there.
 
 ## Development
 Built with [GitHub Spec Kit](https://github.com/github/spec-kit): see `specs/001-raid-consumes-mailer`.
 Tests: `lua5.1 tests/run.lua`. They use a simulated client, which is not the same as playing.
+
+`curseforge/` holds the logo and texts for the CurseForge page.
 
 MIT licence.

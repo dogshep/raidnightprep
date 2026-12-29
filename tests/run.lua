@@ -167,7 +167,7 @@ test("an unticked item stays", function()
 	eq(ns.UI.frame.send:GetText(), "Send 20 items to Shep Dog")
 	send(m, ns)
 	eq(m:total(FAP), 5)
-	eq(ns.UI.frame.send:GetText(), "Tick an item to send it")
+	eq(ns.UI.frame.send:GetText(), "Tick an item to move it")
 end)
 
 test("closing the mailbox stops the send", function()
@@ -256,6 +256,179 @@ test("bank contents: shown, not sent, and not wiped while the bank is closed", f
 	eq(row.send, 0) eq(row.here, 15) eq(row.need, 5)
 	db.lists.DPS[1].want = 5
 	eq(ns.Tracker.Rows()[1].here, 5, "only what is needed")
+end)
+
+-- A bank toon with things in two bank tabs, standing at the banker.
+local function atBank(want, opts)
+	local db = mainDB({}, only(unpack(want)))
+	opts = opts or {}
+	opts.guid, opts.first, opts.surname = "bank1", "Mule", "One"
+	opts.size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 }
+	opts.size[6], opts.size[7] = 98, 98
+	local m = Mock.new(opts)
+	m:put(6, 3, MONGOOSE, 20)
+	m:put(6, 9, FAP, 5)
+	m:put(7, 1, FAP, 5)
+	if opts.fill then opts.fill(m) end
+	local ns = m:install(db)
+	m:atBanker(true)
+	return m, ns
+end
+
+test("bank: takes out exactly what is needed, then the mailbox sends it", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	assert(ns.UI.frame:IsShown(), "opens at the bank")
+	eq(ns.UI.frame.send:GetText(), "Take 19 items out of the bank")
+	eq(m:total(MONGOOSE), 0, "nothing moves without a click")
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 7)
+	eq(m.bags[6][3].count, 8, "rest stays")
+	eq(ns.me.bank[MONGOOSE], 8, "counted")
+	eq(ns.UI.frame.send:GetText(), "Nothing to take out of this bank")
+	m:atBanker(false)
+	eq(ns.UI.frame:IsShown(), false, "closes with the bank")
+	m:mailbox(true)
+	eq(ns.UI.frame.send:GetText(), "Send 19 items to Shep Dog")
+	send(m, ns)
+	eq(m.sentTo[1].items[MONGOOSE], 12) eq(m.sentTo[1].items[FAP], 7)
+end)
+
+test("bank: only the part the bags do not cover", function()
+	local m, ns = atBank({ { MONGOOSE, 12 } }, { fill = function(m) m:put(0, 1, MONGOOSE, 9) end })
+	eq(ns.UI.frame.send:GetText(), "Take 3 items out of the bank")
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12)
+end)
+
+test("bank: full bags are reported", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 5 } }, { size = { [0] = 1, 0, 0, 0, 0, 16 } })
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 0)
+	assert(table.concat(m.out, "\n"):find("Free Action Potion: no free bag slot"), table.concat(m.out, "\n"))
+end)
+
+test("bank: walking away stops it", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	m:click(ns.UI.frame.send)
+	m:run(0.1)
+	m:atBanker(false)
+	m:run(10)
+	assert(not ns.Sender.Running())
+	eq(m:total(FAP), 0)
+end)
+
+test("bank: an unticked item stays", function()
+	local m, ns = atBank({ { MONGOOSE, 12 }, { FAP, 7 } })
+	for _, f in ipairs(m.frames) do
+		if f.row and f.row.id == FAP then f.check.checked = false m:click(f.check) end
+	end
+	send(m, ns)
+	eq(m:total(MONGOOSE), 12) eq(m:total(FAP), 0)
+end)
+
+-- The list window on the main, and helpers that act like a player in it.
+local function editing(lists, use)
+	local db, m, ns = mainDB({}, lists)
+	ns.me.use = use or { DPS = true }
+	ns.UI.Show()
+	local ui = { m = m, ns = ns, db = db, f = ns.UI.frame }
+	function ui.type(text) ui.f.add:SetFocus() ui.f.add:SetText(text) end
+	function ui.enter(box) box.scripts.OnEnterPressed(box) end
+	function ui.line(id)
+		for _, f in ipairs(m.frames) do if f.row and f.remove and f.row.id == id then return f end end
+	end
+	return ui
+end
+
+test("add box: finds an item nobody owns, adds it, and asks for the number", function()
+	local ui = editing(only({ MONGOOSE, 20 }))
+	ui.type("mana maj")
+	eq(ui.f.matches:IsShown(), true)
+	eq(ui.f.matches.buttons[1].text:GetText(), "Major Mana Potion")
+	ui.m:click(ui.f.matches.buttons[1])
+	eq(ui.f.matches:IsShown(), false)
+	eq(ui.f.add:GetText(), "")
+	local item = ui.db.lists.DPS[2]
+	eq(item.id, 13444) eq(item.want, 20)
+	eq(#ui.db.lists.Tank, 0, "only the ticked list")
+	local want = ui.line(13444).want
+	eq(want:HasFocus(), true, "ready to type the number")
+	want:SetText("15")
+	ui.enter(want)
+	eq(item.want, 15)
+end)
+
+test("add box: Enter, item IDs, duplicates and nothing found", function()
+	local ui = editing(only({ MONGOOSE, 7 }))
+	ui.type("mongoose") ui.enter(ui.f.add)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].want, 7, "number untouched")
+	assert(ui.f.status:GetText():find("already here"), ui.f.status:GetText())
+	ui.type("19019") ui.enter(ui.f.add)
+	eq(ui.db.lists.DPS[2].id, 19019)
+	for _, nothing in ipairs({ "zzz", "999999" }) do
+		ui.type(nothing) ui.enter(ui.f.add)
+		eq(#ui.db.lists.DPS, 2, nothing)
+	end
+	assert(ui.f.matches.buttons[1].text:GetText():find("Not found"))
+	ui.type("elixir")
+	eq(ui.f.matches.buttons[8]:IsShown(), true, "eight at most")
+end)
+
+test("the x removes an item, and adding it again brings the number back", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }))
+	ui.m:click(ui.line(MONGOOSE).remove)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].id, FAP)
+	assert(ui.f.status:GetText():find("Removed Elixir of the Mongoose from the DPS list"), ui.f.status:GetText())
+	ui.type("mongoose") ui.enter(ui.f.add)
+	eq(ui.db.lists.DPS[2].want, 7)
+end)
+
+test("numbers: clicking elsewhere keeps, Escape restores, 0 removes", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }))
+	local want = ui.line(MONGOOSE).want
+	want:SetFocus() want:SetText("9") ui.line(FAP).want:SetFocus()
+	eq(ui.db.lists.DPS[1].want, 9)
+	want:SetFocus() want:SetText("33") want.scripts.OnEscapePressed(want)
+	eq(ui.db.lists.DPS[1].want, 9) eq(want:GetText(), "9")
+	want:SetFocus() want:SetText("4") ui.m:click(ui.line(FAP).remove)
+	eq(#ui.db.lists.DPS, 1) eq(ui.db.lists.DPS[1].want, 4)
+	want:SetFocus() want:SetText("0") ui.enter(want)
+	eq(#ui.db.lists.DPS, 0)
+end)
+
+test("dragging an item that is listed keeps its number", function()
+	local ui = editing(only({ MONGOOSE, 7 }))
+	ui.m.drag = MONGOOSE ui.f.scripts.OnReceiveDrag()
+	ui.m.drag = FAP ui.f.scripts.OnReceiveDrag()
+	eq(ui.db.lists.DPS[1].want, 7) eq(ui.db.lists.DPS[2].id, FAP)
+end)
+
+test("no list ticked: nothing is added and it says why", function()
+	local ui = editing(only({ MONGOOSE, 7 }), {})
+	ui.type("free action") ui.enter(ui.f.add)
+	eq(#ui.db.lists.DPS, 1)
+	eq(ui.f.status:GetText(), "Tick a list first.")
+end)
+
+test("saved lists from an older version: rum becomes Black Label, the rest is kept", function()
+	local db = mainDB({})
+	db.version = 1
+	db.lists = { DPS = { { id = 17048, want = 12 }, { id = 19019, want = 3 } }, Tank = { { id = 21151, want = 6 }, { id = 17048, want = 9 } } }
+	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
+	m:install(db)
+	eq(db.lists.DPS[1].id, 21151) eq(db.lists.DPS[1].want, 12) eq(db.lists.DPS[2].want, 3) eq(#db.lists.DPS, 2)
+	eq(#db.lists.Tank, 1) eq(db.lists.Tank[1].want, 6)
+	eq(#db.lists.Healer > 0 and #db.lists.Caster > 0, true, "new starter lists")
+	db.lists.DPS[1].id = 17048 -- put back on purpose
+	Mock.new({ guid = "main", first = "Shep", surname = "Dog" }):install(db)
+	eq(db.lists.DPS[1].id, 17048, "changed once only")
+end)
+
+test("an item added later is known from the last bank visit", function()
+	local m, ns = atBank({ { MONGOOSE, 12 } })
+	m:atBanker(false)
+	ns.Tracker.SetWant(FAP, 7, { DPS = true })
+	eq(ns.Tracker.Rows()[2].here, 7)
 end)
 
 test("commands: add, remove, reset, check", function()

@@ -7,7 +7,6 @@ ns.Tracker = Tracker
 
 local SUBJECT = "Raid Night Prep #"
 local MAIL_LIFE = 31 * 24 * 3600 -- the game returns or deletes mail before this
-local bankOpen = false
 
 local function fullName()
 	local first, surname = UnitNameUnmodified("player")
@@ -39,13 +38,32 @@ function Tracker.DefaultLists()
 	return lists
 end
 
+-- Changes to lists that were saved by an older version.
+local function upgrade(db)
+	if (db.version or 1) < 2 then -- the built-in lists had the plain rum by mistake
+		for _, list in pairs(db.lists) do
+			local has = false
+			for _, item in ipairs(list) do has = has or item.id == 21151 end
+			for i = #list, 1, -1 do
+				if list[i].id == 17048 then
+					if has then table.remove(list, i) else list[i].id = 21151 end
+				end
+			end
+		end
+	end
+	db.version = 2
+end
+
 function Tracker.Load()
 	local db = RaidNightPrepDB or {}
 	RaidNightPrepDB = db
-	db.version = 1
 	db.nextTag = db.nextTag or 1
 	db.chars = db.chars or {}
-	db.lists = db.lists or Tracker.DefaultLists()
+	db.lists = db.lists or {}
+	for name, list in pairs(Tracker.DefaultLists()) do
+		db.lists[name] = db.lists[name] or list -- saved lists are never replaced
+	end
+	upgrade(db)
 	ns.db = db
 
 	local key = UnitGUID("player")
@@ -65,11 +83,10 @@ end
 local function lastBag()
 	return NUM_TOTAL_EQUIPPED_BAG_SLOTS or 4
 end
-Tracker.LastBag = lastBag
 
--- Calls fn(bag, slot, info) for every filled bag slot.
-function Tracker.EachSlot(fn)
-	for bag = 0, lastBag() do
+-- Calls fn(bag, slot, info) for every filled slot, in the bags unless told otherwise.
+function Tracker.EachSlot(fn, first, last)
+	for bag = first or 0, last or lastBag() do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info then fn(bag, slot, info) end
@@ -77,8 +94,9 @@ function Tracker.EachSlot(fn)
 	end
 end
 
--- itemID -> stacks that can be mailed right now.
-function Tracker.Mailable()
+-- itemID -> stacks that can be mailed right now. With `inBank`, the ones in the open bank.
+function Tracker.Mailable(inBank)
+	local tabs = Enum.BagIndex
 	local stacks, totals = {}, {}
 	Tracker.EachSlot(function(bag, slot, info)
 		if not info.isBound and not info.isLocked then
@@ -87,12 +105,12 @@ function Tracker.Mailable()
 			table.insert(stacks[id], { bag = bag, slot = slot, count = info.stackCount })
 			totals[id] = (totals[id] or 0) + info.stackCount
 		end
-	end)
+	end, inBank and tabs.CharacterBankTab_1, inBank and tabs.CharacterBankTab_9)
 	return totals, stacks
 end
 
 function Tracker.SetBankOpen(open)
-	bankOpen = open
+	ns.bankOpen = open
 	if open then Tracker.Snapshot() end
 end
 
@@ -103,18 +121,21 @@ function Tracker.Snapshot()
 		bags[info.itemID] = (bags[info.itemID] or 0) + info.stackCount
 	end)
 	me.bags = bags
-	-- The bank may read as empty until it has been opened, so a stored number only
-	-- changes while it is open, or the first time.
-	if bankOpen or not me.bankSeen then
-		local bank = {}
-		for _, list in pairs(ns.db.lists) do
-			for _, item in ipairs(list) do
-				local n = C_Item.GetItemCount(item.id, true) - C_Item.GetItemCount(item.id)
-				if n > 0 then bank[item.id] = n end
-			end
+	-- The bank may read as empty until it has been opened, so a stored number is only
+	-- lowered while it is open. Everything in it is noted then, so an item that joins a
+	-- list later is known at once.
+	if ns.bankOpen then
+		local tabs = Enum.BagIndex
+		me.bank = {}
+		Tracker.EachSlot(function(_, _, info)
+			me.bank[info.itemID] = (me.bank[info.itemID] or 0) + info.stackCount
+		end, tabs.CharacterBankTab_1, tabs.CharacterBankTab_9)
+	end
+	for _, list in pairs(ns.db.lists) do
+		for _, item in ipairs(list) do
+			local n = C_Item.GetItemCount(item.id, true) - C_Item.GetItemCount(item.id)
+			if n > 0 then me.bank[item.id] = n end
 		end
-		me.bank = bank
-		if bankOpen then me.bankSeen = true end
 	end
 	me.updated = time()
 end
@@ -231,4 +252,27 @@ function Tracker.SetWant(id, want, use, mustExist)
 		end
 	end
 	Tracker.Snapshot()
+end
+
+-- Items the add box can find: the catalogue, the built-in lists, and whatever any of
+-- my characters carries. itemID -> names, the game's own name first.
+function Tracker.Findable()
+	local names = {}
+	local function add(id, name)
+		if not names[id] then
+			names[id] = { C_Item.GetItemNameByID(id) }
+			if not names[id][1] then C_Item.RequestLoadItemDataByID(id) end
+		end
+		if name and name ~= names[id][1] then table.insert(names[id], name) end
+	end
+	for id, name in pairs(ns.CATALOGUE) do add(id, name) end
+	for id, name in pairs(ns.DEFAULT_NAMES) do add(id, name) end
+	for _, char in pairs(ns.db.chars) do
+		for id in pairs(char.bags) do add(id) end
+		for id in pairs(char.bank) do add(id) end
+	end
+	for id, known in pairs(names) do
+		if not known[1] then names[id] = nil end
+	end
+	return names
 end

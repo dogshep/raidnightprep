@@ -15,13 +15,28 @@ local function widget()
 		IsShown = function(s) return s.shown end,
 		SetScript = function(s, k, f) s.scripts[k] = f end,
 		HookScript = function(s, k, f) local old = s.scripts[k] s.scripts[k] = function(...) if old then old(...) end f(...) end end,
-		SetText = function(s, t) s.text = tostring(t) end,
+		SetText = function(s, t)
+			s.text = tostring(t)
+			if s.scripts.OnTextChanged then s.scripts.OnTextChanged(s) end
+		end,
 		GetText = function(s) return s.text or "" end,
 		SetChecked = function(s, v) s.checked = v end,
 		GetChecked = function(s) return s.checked end,
 		SetEnabled = function(s, v) s.enabled = v end,
 		SetAttribute = function(s, k, v) s.attrs[k] = v end,
-		HasFocus = function() return false end,
+		HasFocus = function(s) return Mock.focus == s end,
+		SetFocus = function(s)
+			if Mock.focus == s then return end
+			if Mock.focus then Mock.focus:ClearFocus() end
+			Mock.focus = s
+			if s.scripts.OnEditFocusGained then s.scripts.OnEditFocusGained(s) end
+		end,
+		ClearFocus = function(s)
+			if Mock.focus ~= s then return end
+			Mock.focus = nil
+			if s.scripts.OnEditFocusLost then s.scripts.OnEditFocusLost(s) end
+		end,
+		GetHeight = function() return 300 end,
 		GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
 	}
 	return setmetatable(w, { __index = function(_, k)
@@ -40,8 +55,8 @@ function Mock.new(opts)
 		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {},
 		bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
 	}, Mock)
-	for bag = 0, 5 do m.bags[bag] = {} end
-	Mock.now = m
+	for bag = 0, 14 do m.bags[bag] = {} end
+	Mock.now, Mock.focus = m, nil
 	return m
 end
 
@@ -106,6 +121,7 @@ function Mock:install(db)
 	SendMailFrame.shown = false
 	G.CreateFrame = function()
 		local f = widget()
+		f.Instructions = widget()
 		f.RegisterEvent = function(s, e) s.events = s.events or {} s.events[e] = true end
 		f.RegisterUnitEvent = f.RegisterEvent
 		table.insert(m.frames, f)
@@ -121,7 +137,8 @@ function Mock:install(db)
 		end,
 	}
 	G.geterrorhandler = function() return function(e) error(e, 0) end end
-	G.Enum = { GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
+	G.NUM_BAG_SLOTS = 4
+	G.Enum = { BagIndex = { CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 }, GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
 	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	G.C_GameRules = { IsGameRuleActive = function() return false end }
 	G.UnitNameUnmodified = function() return m.first, m.surname end
@@ -145,6 +162,7 @@ function Mock:install(db)
 		end,
 		GetContainerItemInfo = function(bag, slot)
 			local s = m.bags[bag] and m.bags[bag][slot]
+			if bag >= 6 and not m.atBank then return nil end
 			return s and { itemID = s.id, stackCount = s.count, isLocked = s.locked or false, isBound = m.bound[s.id] or false } or nil
 		end,
 		SplitContainerItem = function(bag, slot, n)
@@ -155,11 +173,12 @@ function Mock:install(db)
 		end,
 		PickupContainerItem = function(bag, slot)
 			local s = m.bags[bag][slot]
-			if cursor and cursor.split and not s then
+			if cursor and not s then
 				local c = cursor
 				cursor = nil
 				m:after(m.lag, function()
 					c.from.count, c.from.locked = c.from.count - c.count, nil
+					if not c.split then m.bags[c.bag][c.slot] = nil end
 					m:put(bag, slot, c.id, c.count)
 					m:fire("BAG_UPDATE_DELAYED")
 				end)
@@ -170,9 +189,16 @@ function Mock:install(db)
 		end,
 	}
 	G.C_Item = {
-		GetItemCount = function(id, bank) return m:total(id) + (bank and m.bank[id] or 0) end,
+		GetItemCount = function(id, bank)
+			local n = m:total(id)
+			if bank then
+				n = n + (m.bank[id] or 0)
+				for tab = 6, 14 do for _, s in pairs(m.bags[tab]) do if s.id == id then n = n + s.count end end end
+			end
+			return n
+		end,
 		GetItemNameByID = function(id) return Mock.names and Mock.names[id] end,
-		GetItemIconByID = function() return 1 end, RequestLoadItemDataByID = function() end,
+		GetItemIconByID = function() return 1 end, DoesItemExistByID = function(id) return id ~= 999999 end, RequestLoadItemDataByID = function() end,
 	}
 
 	-- Mail
@@ -231,6 +257,11 @@ end
 function Mock:mailbox(open)
 	self:fire(open and "MAIL_SHOW" or "MAIL_CLOSED")
 	if open then self:fire("MAIL_INBOX_UPDATE") end
+end
+
+function Mock:atBanker(open)
+	self.atBank = open
+	self:fire(open and "BANKFRAME_OPENED" or "BANKFRAME_CLOSED")
 end
 
 function Mock:click(button) button.scripts.OnClick(button) end

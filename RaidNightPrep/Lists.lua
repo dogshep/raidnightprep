@@ -1,9 +1,9 @@
 local _, ns = ...
 
 -- The built-in lists: item ID, how many the raider should have, and the name.
--- They are copied into your saved data on first run. After that, change them in
+-- DPS is melee. They are copied into your saved data on first run. After that, change them in
 -- the game window, or edit here and type /rnp reset confirm.
-ns.LIST_NAMES = { "DPS", "Tank" }
+ns.LIST_NAMES = { "DPS", "Tank", "Healer", "Caster" }
 
 ns.DEFAULT_LISTS = {
 	DPS = {
@@ -23,7 +23,7 @@ ns.DEFAULT_LISTS = {
 		{ 18641, 20, "Dense Dynamite" },
 		{ 10646, 20, "Goblin Sapper Charge" },
 		{ 12217, 20, "Dragonbreath Chili" },
-		{ 17048, 20, "Rumsey Rum" },
+		{ 21151, 20, "Rumsey Rum Black Label" },
 		{ 20004, 20, "Major Troll's Blood Elixir" },
 		{ 13446, 5, "Major Healing Potion" },
 		{ 18232, 2, "Field Repair Bot 74A" },
@@ -35,7 +35,7 @@ ns.DEFAULT_LISTS = {
 		{ 250329, 20, "Elixir of the Phalanx" },
 		{ 9088, 20, "Gift of Arthas" },
 		{ 12820, 20, "Winterfall Firewater" },
-		{ 17048, 20, "Rumsey Rum" },
+		{ 21151, 20, "Rumsey Rum Black Label" },
 		{ 20004, 20, "Major Troll's Blood Elixir" },
 		{ 12217, 20, "Dragonbreath Chili" },
 		{ 12404, 10, "Dense Sharpening Stone" },
@@ -48,6 +48,26 @@ ns.DEFAULT_LISTS = {
 		{ 13446, 5, "Major Healing Potion" },
 		{ 18232, 1, "Field Repair Bot 74A" },
 		{ 13455, 20, "Greater Stoneshield Potion" },
+	},
+	Healer = {
+		{ 13511, 2, "Flask of Distilled Wisdom" },
+		{ 20007, 20, "Mageblood Potion" },
+		{ 13931, 20, "Nightfin Soup" },
+		{ 20748, 2, "Brilliant Mana Oil" },
+		{ 13444, 20, "Major Mana Potion" },
+		{ 20520, 20, "Dark Rune" },
+		{ 13446, 5, "Major Healing Potion" },
+		{ 5634, 5, "Free Action Potion" },
+	},
+	Caster = {
+		{ 13512, 2, "Flask of Supreme Power" },
+		{ 13454, 20, "Greater Arcane Elixir" },
+		{ 18254, 20, "Runn Tum Tuber Surprise" },
+		{ 20749, 2, "Brilliant Wizard Oil" },
+		{ 13444, 20, "Major Mana Potion" },
+		{ 20520, 20, "Dark Rune" },
+		{ 13446, 5, "Major Healing Potion" },
+		{ 5634, 5, "Free Action Potion" },
 	},
 }
 

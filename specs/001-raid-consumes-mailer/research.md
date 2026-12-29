@@ -26,7 +26,7 @@ API lists from Ketho/BlizzardInterfaceResources (`forever`), and web pages where
 - **Alternatives considered**: Clearing after an hour. Wrong when the main does not empty the mailbox.
 
 ## Bank contents
-- **Decision**: `C_Item.GetItemCount(id, true)` minus the count without bank. Stored values change only while the bank is open.
+- **Decision**: `C_Item.GetItemCount(id, true)` minus the count without bank. Stored values are lowered only while the bank is open, and all bank items are noted then.
 - **Rationale**: Whether the client knows the bank before it is opened is unverified in Forever, and a false 0 must not overwrite a good number.
 
 ## Item IDs
@@ -34,3 +34,8 @@ Checked against the Forever data in the installed NovaConsumesHelper 1.52, excep
 (18232, Wowhead). Nova calls 9206 "Elixir of Giants"; timesaver.gg lists it as "Elixir of Greater Strength" in Forever.
 R.O.I.D.S. (8410), Lung Juice Cocktail (8411) and Ground Scorpok Assay (8412): metabot.gg shows the first and last as
 "Binds when picked up", and Lung Juice is treated the same. `/rnp check` compares names with the client.
+
+## Taking items out of the bank
+- **Decision**: Treat the character's bank tabs as containers (`Enum.BagIndex.CharacterBankTab_1` to `_9`), and move items with the same pick up, split and place calls as in the bags.
+- **Rationale**: This is how the client's own Forever bank frame does it. It does not touch any window, so replacement bank windows make no difference.
+- **Alternatives considered**: `UseContainerItem`, as a right click would. It always moves a whole stack.

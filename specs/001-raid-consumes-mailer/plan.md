@@ -58,7 +58,7 @@ RaidNightPrep/            # the folder that goes into Interface/AddOns
 ├── Lists.lua             # default DPS and Tank lists
 ├── Core.lua              # pure logic: targets, shortfall, stack picking
 ├── Tracker.lua           # snapshots and letters on the way
-├── Sender.lua            # split, attach, verify, mail
+├── Sender.lua            # bank to bags; split, attach, verify, mail
 ├── UI.lua                # checklist window
 └── Main.lua              # events, slash commands, self-check
 tests/

@@ -60,7 +60,8 @@ The checklist works on any character and tells me, per item, whether I am ready,
 
 ### User Story 4 - Change the list (Priority: P2)
 
-The DPS and Tank lists are built in. I pick one or both, change a number, add an item or remove one, in the window.
+Starter lists are built in (DPS, Tank, Healer, Caster). I pick one or more, change a number, add an item or remove one, in the window.
+Extended 2026-12-29: "a super simple way to edit this list and add/remove items from the lists".
 
 **Why this priority**: The lists change with raids, but the defaults already work.
 
@@ -71,11 +72,33 @@ The DPS and Tank lists are built in. I pick one or both, change a number, add an
 1. **Given** both lists are ticked, **When** an item is on both, **Then** the larger number is the target.
 2. **Given** I drag an item onto the window, **When** I drop it, **Then** it joins the ticked lists.
 3. **Given** I set a number to 0, **When** I press Enter, **Then** the item leaves the ticked lists.
+4. **Given** I own none of an item, **When** I type part of its name and pick it, **Then** it joins the ticked lists and I can type its number.
+5. **Given** an item on the list, **When** I click its x, **Then** it leaves the ticked lists, and adding it again restores its number.
+6. **Given** an item that is already listed, **When** I add it again, **Then** its number does not change.
+
+---
+
+### User Story 5 - Take items out of the bank (Priority: P2)
+
+At a banker, one click moves what the main still needs from this toon's bank into its bags, ready to mail.
+Added 2026-12-29: "can we make it so it can move things out of the bank?"
+
+**Why this priority**: Without it, part of the stock has to be counted and moved by hand.
+
+**Independent Test**: Main short of 5 potions, 20 in the bank: one click puts 5 in the bags and leaves 15.
+
+**Acceptance Scenarios**:
+
+1. **Given** the bank is open and holds something the main still needs, **When** the bank opens, **Then** the checklist opens and offers the amount.
+2. **Given** I click the button, **When** a stack is larger than needed, **Then** only the needed amount moves.
+3. **Given** the bags are full, **When** I click, **Then** it stops and says why.
+4. **Given** the items are in the bags, **When** I open a mailbox, **Then** Send offers them.
 
 ### Edge Cases
 
 - Soulbound consumables (R.O.I.D.S., Ground Scorpok Assay, Lung Juice Cocktail) cannot be mailed: listed, marked "Soulbound", never attempted.
-- Consumables in the bank toon's own bank cannot be attached at a mailbox: say how many to fetch.
+- Consumables in the bank toon's own bank cannot be attached at a mailbox: say how many to take out, and do it at a banker.
+- A replacement bank window is in use: it makes no difference.
 - No free bag slot to split a stack: send what fits first, then skip the item and say why.
 - Not enough gold for postage, a refused letter, or a closed mailbox: stop and say so.
 - The player adds something to the letter while a send is running: stop before that letter goes out.
@@ -96,9 +119,11 @@ The DPS and Tank lists are built in. I pick one or both, change a number, add an
 - **FR-007**: System MUST compare each letter's attachments with the plan before it goes out, and stop on a mismatch.
 - **FR-008**: System MUST record sent items as on their way, and stop counting them once taken or returned.
 - **FR-009**: System MUST show for each item: ready, sendable amount, on its way, who else has it, still needed, or soulbound.
-- **FR-010**: Users MUST be able to skip an item, change a target, add an item and remove an item.
+- **FR-010**: Users MUST be able to skip an item, change a target, add an item and remove an item, each in the window. Adding MUST NOT require owning the item.
 - **FR-011**: System MUST stop safely when the mailbox closes or the user asks, and explain any item it could not send.
 - **FR-012**: System MUST offer a self-check that reports whether the needed game features and item IDs are as expected.
+- **FR-013**: At an open bank, System MUST move exactly the needed amounts from this character's bank to its bags after one click.
+- **FR-014**: The add-on MUST NOT contain anything specific to one player. Updates MUST keep lists the user has saved.
 
 ### Key Entities
 
@@ -119,9 +144,10 @@ The DPS and Tank lists are built in. I pick one or both, change a number, add an
 
 - "Minimum" is the amount the main should have; the number after each item in the user's list is that target.
 - The marks in front of the Tank items (11, x, b12, b9...) are notes from a manual count and are ignored.
-- "Firewater" is Winterfall Firewater, "Chili" is Dragonbreath Chili, "FAP" is Free Action Potion, "Repair Bot" is Field Repair Bot 74A, "Troll's Blood Elixir" is the Major version, "Rumsey Rum" is the plain one.
+- "Firewater" is Winterfall Firewater, "Chili" is Dragonbreath Chili, "FAP" is Free Action Potion, "Repair Bot" is Field Repair Bot 74A, "Troll's Blood Elixir" is the Major version, "Rumsey Rum" is Rumsey Rum Black Label (21151, confirmed by Shep 2026-12-29).
 - "Dense/Weightsharp stones 10 each" is 10 Dense Sharpening Stones and 10 Dense Weightstones.
 - All characters are on one game account and faction, so saved data is shared.
 - What the main has in its own bank counts as held.
 - Buff reminders are out of scope: Shep already uses Nova Consumes Helper for that (decided 2026-12-29).
-- Out of scope: taking items out of a bank, buying, crafting, gold.
+- The Healer and Caster starter lists are common choices, not from Shep; users edit them.
+- Out of scope: putting items into a bank, buying, crafting, gold.

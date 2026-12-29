@@ -25,6 +25,34 @@ function Core.Targets(lists, use, listNames)
 	return out, seen
 end
 
+-- The names that contain every typed word, best match first, at most `max` of them.
+-- `names` is itemID -> list of names it goes by; the first one is shown.
+function Core.Search(names, text, max)
+	local words, found = {}, {}
+	text = text:lower():match("^%s*(.-)%s*$")
+	for word in text:gmatch("%S+") do words[#words + 1] = word end
+	if #words == 0 then return found end
+	for id, known in pairs(names) do
+		local best
+		for _, name in ipairs(known) do
+			local lower, all = name:lower(), true
+			for _, word in ipairs(words) do all = all and lower:find(word, 1, true) end
+			if all then
+				local rank = lower:sub(1, #text) == text and 1 or (" " .. lower):find(" " .. words[1], 1, true) and 2 or 3
+				best = math.min(best or 9, rank)
+			end
+		end
+		if best then found[#found + 1] = { id = id, name = known[1], rank = best } end
+	end
+	table.sort(found, function(a, b)
+		if a.rank ~= b.rank then return a.rank < b.rank end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+	for i = #found, max + 1, -1 do found[i] = nil end
+	return found
+end
+
 function Core.Held(char, id)
 	return (char.bags[id] or 0) + (char.bank[id] or 0)
 end
