@@ -1,0 +1,205 @@
+local addonName, ns = ...
+local Core, Tracker, Sender, UI, Buffs = ns.Core, ns.Tracker, ns.Sender, ns.UI, ns.Buffs
+
+function ns.Print(text)
+	print("|cff69b4ffRaid Night Prep:|r " .. text)
+end
+
+-- Something the window shows may have changed.
+function ns.Changed()
+	UI.Refresh()
+	Buffs.Queue()
+end
+
+function RaidNightPrep_Toggle()
+	if ns.db then UI.Toggle() end
+end
+
+-- Events ----------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+local on = {}
+
+function on.PLAYER_LOGIN()
+	Tracker.Load()
+	Tracker.Snapshot()
+	Buffs.Load()
+	for event in pairs(on) do events:RegisterEvent(event) end
+	events:RegisterUnitEvent("UNIT_AURA", "player")
+	Buffs.Queue()
+end
+
+function on.BAG_UPDATE_DELAYED()
+	Tracker.Snapshot()
+	ns.Changed()
+end
+
+function on.BANKFRAME_OPENED() Tracker.SetBankOpen(true) ns.Changed() end
+function on.BANKFRAME_CLOSED() Tracker.SetBankOpen(false) end
+
+function on.MAIL_SHOW()
+	ns.mailOpen = true
+	Tracker.Snapshot()
+	UI.OnMailShow()
+end
+
+function on.MAIL_CLOSED()
+	if not ns.mailOpen then return end -- can fire twice
+	ns.mailOpen = false
+	Sender.Stop("the mailbox closed")
+	UI.OnMailClosed()
+end
+
+function on.MAIL_INBOX_UPDATE()
+	if not ns.mailOpen then return end
+	Tracker.ScanInbox()
+	ns.Changed()
+end
+
+on.MAIL_SEND_SUCCESS = Sender.OnEvent
+on.MAIL_SUCCESS = Sender.OnEvent
+on.MAIL_FAILED = Sender.OnEvent
+
+function on.ITEM_DATA_LOAD_RESULT() ns.Changed() end
+on.UNIT_AURA = Buffs.Queue
+on.PLAYER_EQUIPMENT_CHANGED = Buffs.Queue
+on.GROUP_ROSTER_UPDATE = Buffs.Queue
+on.PLAYER_ENTERING_WORLD = Buffs.Queue
+on.PLAYER_REGEN_ENABLED = Buffs.Queue
+on.PLAYER_REGEN_DISABLED = Buffs.OnCombat
+
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function(_, event) on[event](event) end)
+
+-- Commands ----------------------------------------------------------------------------
+
+local commands = {}
+
+function commands.help()
+	ns.Print("commands")
+	print("  /rnp  show or hide the checklist")
+	print("  /rnp check  test that everything the add-on needs is there")
+	print("  /rnp status  one line per raider")
+	print("  /rnp add <item link or ID> <number> [dps or tank]  add or change an item")
+	print("  /rnp buffs <minutes or off>  when to offer a buff again (now "
+		.. (ns.db.buffMinutes > 0 and ns.db.buffMinutes .. " minutes" or "off") .. ")")
+	print("  /rnp stop  stop sending")
+	print("  /rnp clearmail  forget letters on the way to the raider shown")
+	print("  /rnp forget <full name>  forget a character")
+	print("  /rnp reset confirm  put the built-in lists back")
+end
+
+function commands.status()
+	local keys = Tracker.Raiders()
+	if #keys == 0 then ns.Print("No raider yet. Log in to your main and tick \"This character raids\".") end
+	for _, key in ipairs(keys) do
+		local char, ready = ns.db.chars[key], 0
+		local rows = Core.Targets(ns.db.lists, char.use, ns.LIST_NAMES)
+		for _, row in ipairs(rows) do
+			if Core.Held(char, row.id) + Core.InMail(char, row.id) >= row.want then ready = ready + 1 end
+		end
+		ns.Print(("%s: %d of %d ready, %d letters on the way."):format(char.name, ready, #rows, #char.mail))
+	end
+end
+
+function commands.check()
+	local bad = 0
+	local function line(ok, text)
+		if not ok then bad = bad + 1 end
+		print((ok and "  |cff40d060ok|r  " or "  |cffff5050FAILED|r  ") .. text)
+	end
+	ns.Print("self-check")
+	local version, build, _, interface = GetBuildInfo()
+	line(interface >= 16000 and interface < 17000, ("WoW: Forever client (%s, build %s, %d)"):format(version, build, interface))
+	line(ns.me.name and ns.me.name ~= "", "this character is \"" .. tostring(ns.me.name) .. "\", mail will use that name")
+	line(SendMail and ClickSendMailItemButton and ClearSendMail and GetSendMailItem and SetSendMailShowing, "mail functions")
+	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
+	line(C_UnitAuras.GetPlayerAuraBySpellID and C_Item.GetWeaponEnchantInfo and C_Secrets, "buff functions")
+	line(CharacterFrame ~= nil, "character window found")
+	local waiting, different = 0, 0
+	for id, expected in pairs(ns.DEFAULT_NAMES) do
+		local name = C_Item.GetItemNameByID(id)
+		if not name then
+			C_Item.RequestLoadItemDataByID(id)
+			waiting = waiting + 1
+		elseif name ~= expected then
+			different = different + 1
+			print(("  |cffffd100look|r  item %d is \"%s\" in the game, the list calls it \"%s\""):format(id, name, expected))
+		end
+	end
+	if waiting > 0 then
+		ns.Print(waiting .. " item names are still loading. Run /rnp check again in a moment.")
+	elseif different == 0 then
+		line(true, "all item names match")
+	end
+	ns.Print(bad == 0 and "Everything needed is there." or bad .. " problem(s) found. Please report the FAILED lines.")
+end
+
+function commands.add(rest)
+	local id = tonumber(rest:match("item:(%d+)") or rest:match("^(%d+)"))
+	local tail = rest:gsub("|c.-|r", ""):gsub("|H.-|h.-|h", "")
+	if not rest:find("item:") then tail = tail:gsub("^%d+", "") end
+	local want, list = tail:match("(%d+)%s*(%a*)")
+	want = tonumber(want)
+	local use = {}
+	for _, name in ipairs(ns.LIST_NAMES) do
+		if list == "" or (list and list:lower() == name:lower()) then use[name] = true end
+	end
+	if not id or not want or not next(use) then
+		ns.Print("Use: /rnp add <item link or ID> <number> [dps or tank]")
+		return
+	end
+	Tracker.SetWant(id, want, use)
+	ns.Print(ns.ItemName(id) .. ": target is now " .. want .. ".")
+	ns.Changed()
+end
+
+function commands.buffs(rest)
+	local minutes = rest == "off" and 0 or tonumber(rest)
+	if not minutes or minutes < 0 then
+		ns.Print("Use: /rnp buffs 20, or /rnp buffs off")
+		return
+	end
+	ns.db.buffMinutes = minutes
+	ns.Print(minutes == 0 and "Buff reminders are off." or "Buffs are offered again at " .. minutes .. " minutes.")
+	Buffs.Queue()
+end
+
+function commands.stop() Sender.Stop() end
+
+function commands.clearmail()
+	local key = Tracker.Viewed()
+	if not key then return end
+	ns.db.chars[key].mail = {}
+	ns.Print("Forgot letters on the way to " .. ns.db.chars[key].name .. ".")
+	ns.Changed()
+end
+
+function commands.forget(rest)
+	for key, char in pairs(ns.db.chars) do
+		if key ~= ns.meKey and char.name:lower() == rest:lower() then
+			ns.db.chars[key] = nil
+			ns.Print("Forgot " .. char.name .. ".")
+			ns.Changed()
+			return
+		end
+	end
+	ns.Print("No other character is called \"" .. rest .. "\".")
+end
+
+function commands.reset(rest)
+	if rest ~= "confirm" then
+		ns.Print("This replaces your lists with the built-in ones. Type /rnp reset confirm.")
+		return
+	end
+	ns.db.lists = Tracker.DefaultLists()
+	ns.Print("Lists are back to the built-in ones.")
+	ns.Changed()
+end
+
+SLASH_RAIDNIGHTPREP1, SLASH_RAIDNIGHTPREP2 = "/rnp", "/raidprep"
+SlashCmdList.RAIDNIGHTPREP = function(text)
+	if not ns.db then return end
+	local name, rest = text:match("^%s*(%S*)%s*(.-)%s*$")
+	if name == "" then UI.Toggle() else (commands[name:lower()] or commands.help)(rest) end
+end

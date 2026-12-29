@@ -1,0 +1,259 @@
+-- A small simulated WoW client: bags, bank, cursor, mail, buffs, timers.
+-- It answers late, like the real one, so waiting code is really exercised.
+local Mock = {}
+Mock.__index = Mock
+
+local LAG = 0.2 -- seconds before the "server" answers
+
+-- Widgets accept any method. The few that matter keep state.
+local function widget()
+	local w = { shown = true, scripts = {}, attrs = {} }
+	local real = {
+		Show = function(s) s:guard("Show") s.shown = true if s.scripts.OnShow then s.scripts.OnShow(s) end end,
+		Hide = function(s) s:guard("Hide") s.shown = false if s.scripts.OnHide then s.scripts.OnHide(s) end end,
+		SetShown = function(s, v) s.shown = v and true or false end,
+		IsShown = function(s) return s.shown end,
+		SetScript = function(s, k, f) s.scripts[k] = f end,
+		HookScript = function(s, k, f) local old = s.scripts[k] s.scripts[k] = function(...) if old then old(...) end f(...) end end,
+		SetText = function(s, t) s.text = tostring(t) end,
+		GetText = function(s) return s.text or "" end,
+		SetChecked = function(s, v) s.checked = v end,
+		GetChecked = function(s) return s.checked end,
+		SetEnabled = function(s, v) s.enabled = v end,
+		SetAttribute = function(s, k, v) s:guard("SetAttribute") s.attrs[k] = v end,
+		HasFocus = function() return false end,
+		GetEffectiveScale = function() return 1 end,
+		GetRight = function() return 400 end, GetTop = function() return 700 end,
+		GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
+		guard = function(s, what)
+			if s.secure and Mock.now.combat then error("protected in combat: " .. what) end
+		end,
+	}
+	return setmetatable(w, { __index = function(_, k)
+		if real[k] then return real[k] end
+		if type(k) == "string" and k:match("^%u") then
+			if k:match("^Create") then return function() return widget() end end
+			return function() end
+		end
+	end })
+end
+
+function Mock.new(opts)
+	local m = setmetatable({
+		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname,
+		bags = {}, bank = opts.bank or {}, size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 },
+		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {}, auras = {}, enchants = {},
+		equipped = {}, bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
+	}, Mock)
+	for bag = 0, 5 do m.bags[bag] = {} end
+	Mock.now = m
+	return m
+end
+
+function Mock:put(bag, slot, id, count) self.bags[bag][slot] = { id = id, count = count } end
+
+function Mock:total(id)
+	local n = 0
+	for bag = 0, 5 do for _, s in pairs(self.bags[bag]) do if s.id == id then n = n + s.count end end end
+	return n
+end
+
+function Mock:after(delay, fn) table.insert(self.timers, { at = self.time + delay, fn = fn }) end
+
+function Mock:fire(event, ...)
+	for _, f in ipairs(self.frames) do
+		if f.events and f.events[event] then f.scripts.OnEvent(f, event, ...) end
+	end
+end
+
+-- Let time pass.
+function Mock:run(seconds)
+	local stop = self.time + seconds
+	while self.time < stop do
+		self.time = self.time + 0.05
+		local due = {}
+		for i = #self.timers, 1, -1 do
+			if self.timers[i].at <= self.time then table.insert(due, 1, table.remove(self.timers, i)) end
+		end
+		for _, t in ipairs(due) do t.fn() end
+	end
+end
+
+-- Take one attachment set out of the mailbox, as Open All would.
+function Mock:takeAll()
+	for _, letter in ipairs(self.inbox) do
+		for id, n in pairs(letter.items) do
+			for bag = 0, 4 do
+				local placed
+				for slot = 1, self.size[bag] do
+					if not self.bags[bag][slot] then self:put(bag, slot, id, n) placed = true break end
+				end
+				if placed then break end
+			end
+		end
+	end
+	self.inbox = {}
+	self:fire("BAG_UPDATE_DELAYED")
+	self:fire("MAIL_INBOX_UPDATE")
+end
+
+function Mock:install(db)
+	local m = self
+	local G = _G
+	RaidNightPrepDB = db
+	G.time = function() return 1800000000 + math.floor(m.time) end
+	G.GetTime = function() return m.time end
+	G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+	G.print = function(s) table.insert(m.out, s) end
+	G.UISpecialFrames, G.SlashCmdList = {}, {}
+	G.GameTooltip, G.GameTooltip_Hide = widget(), function() end
+	G.UIParent, G.SendMailFrame, G.CharacterFrame = widget(), widget(), widget()
+	SendMailFrame.shown, CharacterFrame.shown = false, false
+	G.CreateFrame = function(_, _, parent, template)
+		local f = widget()
+		f.RegisterEvent = function(s, e) s.events = s.events or {} s.events[e] = true end
+		f.RegisterUnitEvent = f.RegisterEvent
+		if template == "SecureActionButtonTemplate" then f.secure, parent.secure = true, true end
+		table.insert(m.frames, f)
+		return f
+	end
+	G.C_Timer = {
+		After = function(d, fn) m:after(d, fn) end,
+		NewTicker = function(d, fn)
+			local t = { Cancel = function(s) s.dead = true end }
+			local function tick() if not t.dead then fn() if not t.dead then m:after(d, tick) end end end
+			m:after(d, tick)
+			return t
+		end,
+	}
+	G.geterrorhandler = function() return function(e) error(e, 0) end end
+	G.Enum = { GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 },
+		WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
+	G.C_GameRules = { IsGameRuleActive = function() return false end }
+	G.UnitNameUnmodified = function() return m.first, m.surname end
+	G.UnitGUID = function() return m.guid end
+	G.UnitFactionGroup = function() return "Horde", "Horde" end
+	G.GetBuildInfo = function() return "1.60.1", "71619", "", 16001 end
+	G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, G.ATTACHMENTS_MAX_SEND, G.ATTACHMENTS_MAX_RECEIVE = 5, 12, 16
+	G.InCombatLockdown = function() return m.combat or false end
+	G.IsInRaid = function() return m.raid or false end
+	G.IsInInstance = function() return false, "none" end
+	G.GetInventoryItemID = function(_, slot) return m.equipped[slot] end
+
+	-- Bags and cursor
+	local cursor
+	local function unlock() if cursor and cursor.from then cursor.from.locked = nil end cursor = nil end
+	G.ClearCursor = unlock
+	G.CursorHasItem = function() return cursor ~= nil end
+	G.GetCursorInfo = function() if m.drag then return "item", m.drag end end
+	G.C_Container = {
+		GetContainerNumSlots = function(bag) return m.size[bag] or 0 end,
+		GetContainerNumFreeSlots = function(bag)
+			local used = 0
+			for _ in pairs(m.bags[bag]) do used = used + 1 end
+			return (m.size[bag] or 0) - used, 0
+		end,
+		GetContainerItemInfo = function(bag, slot)
+			local s = m.bags[bag] and m.bags[bag][slot]
+			return s and { itemID = s.id, stackCount = s.count, isLocked = s.locked or false, isBound = m.bound[s.id] or false } or nil
+		end,
+		SplitContainerItem = function(bag, slot, n)
+			local s = m.bags[bag][slot]
+			if s.locked or n >= s.count then return end
+			s.locked = true
+			cursor = { from = s, id = s.id, count = n, split = true }
+		end,
+		PickupContainerItem = function(bag, slot)
+			local s = m.bags[bag][slot]
+			if cursor and cursor.split and not s then
+				local c = cursor
+				cursor = nil
+				m:after(m.lag, function()
+					c.from.count, c.from.locked = c.from.count - c.count, nil
+					m:put(bag, slot, c.id, c.count)
+					m:fire("BAG_UPDATE_DELAYED")
+				end)
+			elseif s and not s.locked and not cursor then
+				s.locked = true
+				cursor = { from = s, id = s.id, count = s.count, bag = bag, slot = slot }
+			end
+		end,
+	}
+	G.C_Item = {
+		GetItemCount = function(id, bank) return m:total(id) + (bank and m.bank[id] or 0) end,
+		GetItemNameByID = function(id) return Mock.names and Mock.names[id] end,
+		GetItemIconByID = function() return 1 end, RequestLoadItemDataByID = function() end,
+		GetItemInfoInstant = function(id) return id, "", "", "", 1, 2, id end, -- weapon ID doubles as subclass
+		GetWeaponEnchantInfo = function(hand) return m.enchants[hand] or {} end,
+	}
+
+	-- Mail
+	local slots = {}
+	G.HasSendMailItem = function(i) return slots[i] ~= nil end
+	G.GetSendMailItem = function(i) local s = slots[i] if s then return "x", s.id, 1, s.count end end
+	G.ClickSendMailItemButton = function()
+		if not cursor or m.refuseAttach == cursor.id then return end
+		if m.bound[cursor.id] then return end
+		for i = 1, 12 do if not slots[i] then slots[i] = cursor break end end
+		cursor = nil
+	end
+	G.ClearSendMail = function() for i, s in pairs(slots) do s.from.locked = nil slots[i] = nil end end
+	m.slip = function(id, n) for i = 1, 12 do if not slots[i] then slots[i] = { id = id, count = n, from = {} } return end end end
+	G.GetSendMailPrice = function() local n = 0 for _ in pairs(slots) do n = n + 1 end return 30 * n end
+	G.GetMoney = function() return m.money end
+	G.SetSendMailMoney, G.SetSendMailCOD, G.SetSendMailShowing = function() end, function() end, function() end
+	G.SendMail = function(name, subject)
+		local going, items = slots, {}
+		m:after(m.lag, function()
+			if m.refuseMail then m:fire("MAIL_FAILED") return end
+			slots = {}
+			for _, s in pairs(going) do
+				items[s.id] = (items[s.id] or 0) + s.count
+				if s.bag then m.bags[s.bag][s.slot] = nil end
+			end
+			m.letters, m.money = m.letters + 1, m.money - 30
+			table.insert(m.sentTo, { to = name, subject = subject, items = items })
+			m:fire("MAIL_SUCCESS")
+			m:fire("MAIL_SEND_SUCCESS")
+			m:after(m.lag, function() m:fire("BAG_UPDATE_DELAYED") end)
+		end)
+	end
+	G.GetInboxNumItems = function() return #m.inbox, m.inboxTotal or #m.inbox end
+	G.GetInboxHeaderInfo = function(i)
+		local l = m.inbox[i]
+		return nil, nil, "x", l.subject, 0, 0, 30, 1, false, l.returned or false
+	end
+	G.GetInboxItem = function(i, a)
+		local n = 0
+		for id, count in pairs(m.inbox[i].items) do n = n + 1 if n == a then return "x", id, 1, count end end
+	end
+
+	-- Buffs
+	G.C_Secrets = { ShouldAurasBeSecret = function() return m.combat or false end }
+	G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+		if m.combat then error("buffs are secret in combat") end
+		local a = m.auras[id]
+		return a and { expirationTime = a.left and m.time + a.left or 0, duration = a.duration } or nil
+	end }
+
+	-- Load the add-on in TOC order.
+	local ns = {}
+	for line in io.lines("RaidNightPrep/RaidNightPrep.toc") do
+		local file = line:match("^(%S+%.lua)")
+		if file then assert(loadfile("RaidNightPrep/" .. file))("RaidNightPrep", ns) end
+	end
+	self.ns = ns
+	self:fire("PLAYER_LOGIN")
+	self:run(0.5)
+	return ns
+end
+
+function Mock:mailbox(open)
+	self:fire(open and "MAIL_SHOW" or "MAIL_CLOSED")
+	if open then self:fire("MAIL_INBOX_UPDATE") end
+end
+
+function Mock:click(button) button.scripts.OnClick(button) end
+
+return Mock
