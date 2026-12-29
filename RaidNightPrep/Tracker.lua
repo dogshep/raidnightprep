@@ -42,6 +42,30 @@ function Tracker.Starter(name)
 	end
 end
 
+-- Points in each talent tree, read the way the game's talent window does. The game's
+-- own "current specialization" always says the first tree in Forever.
+local function talentTrees()
+	local config = C_ClassTalents.GetActiveConfigID()
+		or C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
+	local tree = C_Traits.GetConfigInfo(config).treeIDs[1]
+	local groups = C_Traits.GetGroupDisplayInfoByTreeID(tree)
+	table.sort(groups, function(a, b) return a.orderIndex < b.orderIndex end)
+	local ids, spent, trees = {}, {}, {}
+	for i, group in ipairs(groups) do ids[i] = group.groupID end
+	for _, info in ipairs(C_Traits.GetGroupCurrencyInfo(config, ids)) do -- skips trees without points
+		spent[info.traitNodeGroupID] = info.currencyInfos[1] and info.currencyInfos[1].spent
+	end
+	for i, group in ipairs(groups) do trees[i] = { name = group.displayName, spent = spent[group.groupID] or 0 } end
+	return trees
+end
+
+-- The starter list that fits this character, or nil when the talents do not tell.
+function Tracker.SpecList()
+	local specs = ns.STARTERS[ns.me.class]
+	local ok, trees = pcall(talentTrees)
+	return specs and ok and Core.SpecList(specs, trees) or nil
+end
+
 -- Names of the lists the player has, in a fixed order.
 function Tracker.ListNames()
 	local names = {}

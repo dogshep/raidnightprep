@@ -5,6 +5,7 @@ local _, ns = ...
 -- each row, leaving out what a class makes itself and what is only for one fight.
 -- The guides give no numbers, so the numbers are ours: roughly one raid night.
 -- A list is copied into the saved data when it is picked. After that it is the player's.
+-- The first three of a class are in the order of its talent trees.
 ns.STARTERS = {
 	DRUID = {
 		{ name = "Balance Druid",
@@ -37,6 +38,20 @@ ns.STARTERS = {
 			{ 7676, 10, "Thistle Tea" },
 			{ 10646, 10, "Goblin Sapper Charge" },
 		},
+		{ name = "Restoration Druid",
+			{ 13511, 2, "Flask of Distilled Wisdom" },
+			{ 250333, 5, "Greater Cleric's Elixir" },
+			{ 250341, 5, "Greater Mageblood Elixir" },
+			{ 250338, 5, "Elixir of Sages" },
+			{ 250329, 5, "Elixir of the Phalanx" },
+			{ 3826, 5, "Troll's Blood Elixir" },
+			{ 8424, 1, "Gizzard Gum" },
+			{ 249870, 10, "Sage's Tea" },
+			{ 20747, 5, "Lesser Mana Oil" },
+			{ 18284, 10, "Kreeg's Stout Beatdown" },
+			{ 13444, 10, "Major Mana Potion" },
+			{ 20520, 10, "Dark Rune" },
+		},
 		{ name = "Feral Druid (tank)",
 			{ 13510, 2, "Flask of the Titans" },
 			{ 250329, 5, "Elixir of the Phalanx" },
@@ -57,20 +72,6 @@ ns.STARTERS = {
 			{ 5634, 5, "Free Action Potion" },
 			{ 10646, 10, "Goblin Sapper Charge" },
 			{ 18641, 10, "Dense Dynamite" },
-		},
-		{ name = "Restoration Druid",
-			{ 13511, 2, "Flask of Distilled Wisdom" },
-			{ 250333, 5, "Greater Cleric's Elixir" },
-			{ 250341, 5, "Greater Mageblood Elixir" },
-			{ 250338, 5, "Elixir of Sages" },
-			{ 250329, 5, "Elixir of the Phalanx" },
-			{ 3826, 5, "Troll's Blood Elixir" },
-			{ 8424, 1, "Gizzard Gum" },
-			{ 249870, 10, "Sage's Tea" },
-			{ 20747, 5, "Lesser Mana Oil" },
-			{ 18284, 10, "Kreeg's Stout Beatdown" },
-			{ 13444, 10, "Major Mana Potion" },
-			{ 20520, 10, "Dark Rune" },
 		},
 	},
 	HUNTER = {

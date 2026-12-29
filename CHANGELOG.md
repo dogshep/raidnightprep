@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.2.1
+- A new raider starts on the starter list for its talents.
 - An item that is partly in the mail now says so: "16 in the mail, get 4 more".
 
 ## 0.2.0

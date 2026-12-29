@@ -446,6 +446,30 @@ test("a new player: picks a spec from the menu and owns the copy", function()
 	eq(ns.Tracker.Rows()[1].want, 2) eq(#ns.db.lists["My own list"], 1, "own list kept")
 end)
 
+test("a new raider starts on the list for its talents", function()
+	local function start(class, points, trees)
+		local m = Mock.new({ guid = "new", first = "Any", class = class, points = points, trees = trees })
+		local ns = m:install(nil)
+		ns.UI.Show()
+		ns.UI.frame.raider.checked = true m:click(ns.UI.frame.raider)
+		return ns.UI.frame.lists:GetText(), ns, m
+	end
+	eq((start("WARRIOR", { 17, 34, 0 }, { "Arms", "Fury", "Protection" })), "Fury Warrior")
+	eq((start("DRUID", { 0, 40, 11 }, { "Balance", "Feral Combat", "Restoration" })), "Feral Druid")
+	eq((start("DRUID", { 0, 11, 40 })), "Restoration Druid", "names unknown: by order")
+	eq((start("ROGUE", { 1, 0, 23 }, { "Meucheln", "Kampf", "Täuschung" })), "Subtlety Rogue")
+	eq((start("MAGE", { 0, 0, 0 })), "Pick a list", "no points")
+	eq((start("MAGE", { 20, 20, 0 })), "Pick a list", "a tie")
+	local text, ns, m = start("MAGE", nil)
+	eq(text, "Pick a list", "talents cannot be read")
+	-- A raider that already has lists keeps them.
+	ns.me.use = { DPS = true } ns.db.lists.DPS = { { id = FAP, want = 5 } }
+	m.points = { 0, 0, 51 }
+	local box = ns.UI.frame.raider
+	box.checked = false m:click(box) box.checked = true m:click(box)
+	eq(ns.UI.frame.lists:GetText(), "DPS")
+end)
+
 test("starter lists: 28 specs, known names, no doubles, sensible numbers", function()
 	local _, _, ns = mainDB({})
 	local count = 0

@@ -123,6 +123,7 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - **FR-011**: System MUST stop safely when the mailbox closes or the user asks, and explain any item it could not send.
 - **FR-012**: System MUST offer a self-check that reports whether the needed game features and item IDs are as expected.
 - **FR-013**: At an open bank, System MUST move exactly the needed amounts from this character's bank to its bags after one click.
+- **FR-015**: A new raider MUST start on the starter list of the talent tree with the most points. When that is not clear, the user picks. A raider that has lists keeps them.
 - **FR-014**: The add-on MUST NOT contain anything specific to one player. Updates MUST keep lists the user has saved.
 
 ### Key Entities

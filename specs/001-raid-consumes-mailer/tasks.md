@@ -60,6 +60,7 @@ description: "Task list for the raid consumables mailer"
 - [x] T016 [P] `README.md`, `LICENSE`
 - [x] T017 Run `tests/run.lua` and install to the AddOns folder
 - [x] T025 Starter list per spec and the list menu; CurseForge texts, logo and `CHANGELOG.md`
+- [x] T026 Starter list from talents in `RaidNightPrep/Core.lua` and `RaidNightPrep/Tracker.lua`
 - [ ] T018 In-game checklist in `quickstart.md` (Shep)
 
 ## Dependencies

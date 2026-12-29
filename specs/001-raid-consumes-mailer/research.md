@@ -43,7 +43,10 @@ R.O.I.D.S. (8410), Lung Juice Cocktail (8411) and Ground Scorpok Assay (8412): m
 ## Starter lists
 - **Decision**: One list per spec, from the class guides on Wowhead (`/forever/guide/classes/<class>/<spec>/enchants-consumables-pve-*`, read 2026-12-29; 28 guides, druid tanks have their own). Only item choices are used, no text.
 - **Rationale**: Shep asked for this, so new players start with something that fits. The guides name items but not amounts.
-- **Alternatives considered**: Detecting the spec from talents. Picking from a menu is one click and cannot guess wrong.
+
+## Finding the spec
+- **Decision**: Points per talent tree from `C_Traits.GetGroupCurrencyInfo`, as the client's own talent window does. The tree with the most points wins. No points, a tie or an error: the player picks.
+- **Rationale**: `C_SpecializationInfo.GetSpecialization()` always returns 1 in Forever (github.com/kaminaris/MaxDps/issues/50, github.com/kemicofa/highground/pull/310; the second has values read in the live client). Feral damage and feral tank share a tree, so feral starts on the damage list.
 
 ## The list menu
 - **Decision**: `MenuUtil.CreateContextMenu` with checkboxes, the client's own menu.

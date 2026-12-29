@@ -347,6 +347,14 @@ end
 local function setRaider(on)
 	ns.me.raider = on
 	ns.viewKey = nil
+	say("")
+	if on and not next(ns.me.use) then
+		local name = Tracker.SpecList()
+		if name then
+			Tracker.UseList(ns.meKey, name, true)
+			say(("Started with the %s list, from your talents. Click the list button to change it."):format(name))
+		end
+	end
 	ns.Changed()
 end
 

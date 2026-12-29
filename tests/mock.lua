@@ -69,7 +69,7 @@ local function opts_class(m) return m.class or "WARRIOR" end
 
 function Mock.new(opts)
 	local m = setmetatable({
-		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname, class = opts.class,
+		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname, class = opts.class, points = opts.points, trees = opts.trees,
 		bags = {}, bank = opts.bank or {}, size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 },
 		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {},
 		bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
@@ -164,6 +164,24 @@ function Mock:install(db)
 	G.UnitClass = function() return "Warrior", opts_class(m), 1 end
 	G.LOCALIZED_CLASS_NAMES_MALE = { DRUID = "Druid", WARRIOR = "Warrior" }
 	G.MenuUtil = { CreateContextMenu = function(owner, build) m.menu = menu() build(owner, m.menu) end }
+	G.C_ClassTalents = { GetActiveConfigID = function() return 77 end }
+	G.C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function() return 77 end }
+	-- As seen in the real client: ids fall in tree order, a tree without points is left out.
+	G.C_Traits = {
+		GetConfigInfo = function(id) if id == 77 and m.points then return { treeIDs = { 5 } } end end,
+		GetGroupDisplayInfoByTreeID = function()
+			local out = {}
+			for i = 3, 1, -1 do out[#out + 1] = { groupID = 100 - i, orderIndex = i - 1, displayName = m.trees and m.trees[i] or "?" } end
+			return out
+		end,
+		GetGroupCurrencyInfo = function()
+			local out = {}
+			for i, n in ipairs(m.points) do
+				if n > 0 then out[#out + 1] = { traitNodeGroupID = 100 - i, currencyInfos = { { spent = n } } } end
+			end
+			return out
+		end,
+	}
 	G.UnitGUID = function() return m.guid end
 	G.UnitFactionGroup = function() return "Horde", "Horde" end
 	G.GetBuildInfo = function() return "1.60.1", "71619", "", 16001 end

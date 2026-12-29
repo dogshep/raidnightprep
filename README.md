@@ -4,7 +4,7 @@ A World of Warcraft: Forever add-on that tops up your main's raid consumables fr
 
 ## Set up once
 1. Copy the `RaidNightPrep` folder into `World of Warcraft\_forever_\Interface\AddOns`.
-2. Log in to your main, type `/rnp`, tick **This character raids** and pick a list. There is a starter list for every spec. With more than one list, the larger number counts.
+2. Log in to your main, type `/rnp`, tick **This character raids**. It starts on the list for the talent tree with the most points. The list button offers every other spec too (feral tanks pick theirs there). With more than one list, the larger number counts.
 3. Log out normally, so the game saves what your main has.
 
 ## Before a raid

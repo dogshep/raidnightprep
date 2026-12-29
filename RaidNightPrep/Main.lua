@@ -123,6 +123,8 @@ function commands.check()
 	line(MenuUtil and MenuUtil.CreateContextMenu, "menu functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
 	line(Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and Enum.BagIndex.CharacterBankTab_9, "bank tabs")
+	local spec = Tracker.SpecList()
+	print("  spec from your talents: " .. (spec or "not clear, so you pick the list yourself"))
 	local waiting, different = 0, 0
 	for id, expected in pairs(starterNames()) do
 		local name = C_Item.GetItemNameByID(id)

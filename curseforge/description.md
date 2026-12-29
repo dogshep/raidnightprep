@@ -4,7 +4,7 @@ You keep a list of flasks, elixirs and potions that your raider should have. Bef
 
 ## How it works
 
-1. On the character that raids, type `/rnp`, tick **This character raids** and pick a list.
+1. On the character that raids, type `/rnp`, tick **This character raids**. It starts on the list for your spec, and you can pick another.
 2. On a bank character, visit a banker. If its bank holds something your raider is short of, the checklist opens. One click moves exactly that into your bags.
 3. Visit a mailbox. One click mails exactly the difference, splitting stacks and using as many letters as it takes.
 
@@ -15,7 +15,7 @@ Nothing is moved or mailed until you click. Untick an item to leave it out this 
 - **Counts everything once.** Bags, bank and letters on the way are all included, so a second bank character does not send the same items again.
 - **Shows where things are.** Each row says ready, how many can be sent, which character has it, or how many you still have to buy or craft.
 - **Lists you can edit in seconds.** Type part of a name in the box to add an item, even one you do not own yet. Click a number to change it, click the x to remove an item, or drag an item onto the window.
-- **A starter list for every spec**, 28 in all. Pick more than one and the larger number counts. You can also start with an empty list.
+- **A starter list for every spec**, 28 in all, picked for you from your talents. Feral tanks choose theirs from the menu. Pick more than one and the larger number counts. You can also start with an empty list.
 - **Several raiders and several bank characters.** Click the name at the top to switch raider.
 - **Checks each letter before it goes out**, and stops if the attachments do not match the plan.
 

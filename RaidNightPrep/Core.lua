@@ -53,6 +53,24 @@ function Core.Search(names, text, max)
 	return found
 end
 
+-- The starter list for the talent tree with the most points, or nil when that is not
+-- clear. `trees` is in tree order: { name = , spent = }.
+function Core.SpecList(specs, trees)
+	local best, tied
+	for i, tree in ipairs(trees) do
+		if not best or tree.spent > trees[best].spent then
+			best, tied = i, false
+		elseif tree.spent == trees[best].spent then
+			tied = true
+		end
+	end
+	if not best or tied or trees[best].spent == 0 then return end
+	for _, spec in ipairs(specs) do -- by name where the game is in English
+		if spec.name:find(trees[best].name .. " ", 1, true) == 1 then return spec.name end
+	end
+	return #trees == 3 and specs[best].name or nil
+end
+
 function Core.Held(char, id)
 	return (char.bags[id] or 0) + (char.bank[id] or 0)
 end
