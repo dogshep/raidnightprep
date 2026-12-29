@@ -72,35 +72,7 @@ The DPS and Tank lists are built in. I pick one or both, change a number, add an
 2. **Given** I drag an item onto the window, **When** I drop it, **Then** it joins the ticked lists.
 3. **Given** I set a number to 0, **When** I press Enter, **Then** the item leaves the ticked lists.
 
----
-
-### User Story 5 - Re-up buffs before they run out (Priority: P2)
-
-Based on the ticked lists, a small panel says which consumable buffs are missing or running low, and a click uses the item.
-Added 2026-12-29: "check what buffs you have based off of what consumes you've chosen for your raid night, pop it next to
-the character pane and have it say there's 20 minutes left on this buff, would you like to re-up it, and then be able to
-click it, and it re-ups that buff for you."
-
-**Why this priority**: Uses the same lists; separate from mailing.
-
-**Independent Test**: With Mongoose at 19 minutes and one in bags, see the panel, click it, and see the buff at full time.
-
-**Acceptance Scenarios**:
-
-1. **Given** a chosen buff drops to 20 minutes or less, **When** I am out of combat, **Then** the panel offers it with the time left.
-2. **Given** I click the entry, **When** the item is in my bags, **Then** it is used and the entry goes away.
-3. **Given** I open the character window, **When** chosen buffs are missing, **Then** the panel sits next to it and lists them.
-4. **Given** I am in a raid, **When** a chosen buff is missing, **Then** the panel appears without opening anything.
-5. **Given** combat starts, **When** the panel is showing, **Then** it hides, and comes back after combat if still needed.
-6. **Given** I close the panel, **When** nothing new is due, **Then** it stays closed.
-
 ### Edge Cases
-
-- The game does not let add-ons read buffs or change a button's action in combat, so reminders only work out of combat.
-- Short buffs (food, rum, chili: 10 to 15 minutes) are due at a third of their length, not at 20 minutes.
-- Only one Blasted Lands buff and one flask can be active: any one of them counts for all.
-- Stones are offered per weapon, only the kind that fits it, and never over another weapon enchant.
-- Combat potions, explosives and repair bots are not buffs and never appear.
 
 - Soulbound consumables (R.O.I.D.S., Ground Scorpok Assay, Lung Juice Cocktail) cannot be mailed: listed, marked "Soulbound", never attempted.
 - Consumables in the bank toon's own bank cannot be attached at a mailbox: say how many to fetch.
@@ -128,10 +100,6 @@ click it, and it re-ups that buff for you."
 - **FR-011**: System MUST stop safely when the mailbox closes or the user asks, and explain any item it could not send.
 - **FR-012**: System MUST offer a self-check that reports whether the needed game features and item IDs are as expected.
 
-- **FR-013**: System MUST show chosen consumable buffs that are missing or low, out of combat, with the time left.
-- **FR-014**: Users MUST be able to use the matching item with one click on that entry. The system MUST NOT use items by itself.
-- **FR-015**: Users MUST be able to change the 20 minute threshold or turn reminders off.
-
 ### Key Entities
 
 - **Character**: full name, raider or not, ticked lists, bags, bank, letters on the way.
@@ -147,17 +115,13 @@ click it, and it re-ups that buff for you."
 - **SC-003**: After sending, held plus on-the-way equals the target for every item the bank toon had enough of.
 - **SC-004**: Zero items are sent twice when a second bank toon is opened before the first mail arrives.
 
-- **SC-005**: Out of combat, a chosen buff that falls under its threshold is offered within 15 seconds.
-
 ## Assumptions
 
-- "Next to the character pane" is the character window. The panel docks there while it is open and otherwise pops up at a spot the user can drag.
-- "20 minutes" is the default threshold.
-- Items the user adds are mailed but not watched as buffs unless they are in the built-in buff table.
 - "Minimum" is the amount the main should have; the number after each item in the user's list is that target.
 - The marks in front of the Tank items (11, x, b12, b9...) are notes from a manual count and are ignored.
 - "Firewater" is Winterfall Firewater, "Chili" is Dragonbreath Chili, "FAP" is Free Action Potion, "Repair Bot" is Field Repair Bot 74A, "Troll's Blood Elixir" is the Major version, "Rumsey Rum" is the plain one.
 - "Dense/Weightsharp stones 10 each" is 10 Dense Sharpening Stones and 10 Dense Weightstones.
 - All characters are on one game account and faction, so saved data is shared.
 - What the main has in its own bank counts as held.
+- Buff reminders are out of scope: Shep already uses Nova Consumes Helper for that (decided 2026-12-29).
 - Out of scope: taking items out of a bank, buying, crafting, gold.

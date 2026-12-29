@@ -9,8 +9,7 @@
 | `chars` | map GUID to Character | |
 | `lists` | map list name to array of ListItem | copied from `Lists.lua` on first run |
 | `sendTo` | GUID or nil | raider last chosen |
-| `point`, `buffPoint` | array | window positions |
-| `buffMinutes` | number | reminder threshold, default 20, 0 is off |
+| `point` | array | window position |
 
 **Character**
 

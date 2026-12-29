@@ -11,7 +11,7 @@ description: "Task list for the raid consumables mailer"
 ## Phase 1: Setup
 
 - [x] T001 Create `RaidNightPrep/RaidNightPrep.toc` for Interface 16001
-- [x] T002 [P] Write the DPS and Tank lists and the soulbound and buff tables in `RaidNightPrep/Lists.lua` (`data-model.md` ListItem.want, 1 to 9999)
+- [x] T002 [P] Write the DPS and Tank lists and the soulbound table in `RaidNightPrep/Lists.lua` (`data-model.md` ListItem.want, 1 to 9999)
 - [x] T003 [P] Write the simulated client in `tests/mock.lua`
 
 ## Phase 2: Foundational
@@ -44,22 +44,14 @@ description: "Task list for the raid consumables mailer"
 
 - [x] T014 [US4] Edit numbers, drag to add, 0 to remove, `/rnp add` and `/rnp reset` in `RaidNightPrep/UI.lua` and `RaidNightPrep/Main.lua`
 
-## Phase 7: User Story 5 - Re-up buffs (P2)
+## Phase 7: Polish
 
-**Independent Test**: Mongoose at 19 minutes with one in bags is offered; combat hides it.
-
-- [x] T015 [US5] Tests for due rules, groups, weapons and combat in `tests/run.lua`
-- [x] T016 [US5] Due rules in `RaidNightPrep/Core.lua`
-- [x] T017 [US5] Panel with secure buttons in `RaidNightPrep/Buffs.lua`
-
-## Phase 8: Polish
-
-- [x] T018 `/rnp check`, `status`, `help`, `forget`, `clearmail` in `RaidNightPrep/Main.lua`
-- [x] T019 [P] `README.md`, `LICENSE`
-- [x] T020 Run `tests/run.lua` and install to the AddOns folder
-- [ ] T021 In-game checklist in `quickstart.md` (Shep)
+- [x] T015 `/rnp check`, `status`, `help`, `forget`, `clearmail` in `RaidNightPrep/Main.lua`
+- [x] T016 [P] `README.md`, `LICENSE`
+- [x] T017 Run `tests/run.lua` and install to the AddOns folder
+- [ ] T018 In-game checklist in `quickstart.md` (Shep)
 
 ## Dependencies
 
-Setup, then Foundational, then US1. US2 needs US1. US3, US4 and US5 need only Foundational and the window.
+Setup, then Foundational, then US1. US2 needs US1. US3 and US4 need only Foundational and the window.
 T002 and T003 can run in parallel. MVP is US1 plus US2, since US1 alone can double-send.

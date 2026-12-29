@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Raid Night Prep
-## Notes: Tops up your main's raid consumables from your bank toons in one click, and reminds you to re-up buffs.
+## Notes: Tops up your main's raid consumables from your bank toons in one click.
 ## Author: dogshep
 ## Version: 0.1.0
 ## IconTexture: Interface\Icons\inv_potion_62
@@ -12,5 +12,4 @@ Core.lua
 Tracker.lua
 Sender.lua
 UI.lua
-Buffs.lua
 Main.lua

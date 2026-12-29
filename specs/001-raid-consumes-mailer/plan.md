@@ -6,7 +6,6 @@
 
 A small add-on that snapshots each character's bags and bank into account-wide saved data. At a mailbox
 it works out what the raider is short of, and on one click splits, attaches and mails exactly that.
-A second small panel compares active buffs with the same lists and offers secure click-to-use buttons.
 
 ## Technical Context
 
@@ -36,7 +35,6 @@ A second small panel compares active buffs with the same lists and offers secure
 | II. Never Send the Wrong Thing | Pass: click required, attachments verified before each letter, own characters only |
 | III. Honest Numbers | Pass: letters on the way tracked by number and reconciled with the real inbox |
 | IV. Testable Outside the Game | Pass: `Core.lua` makes no game calls; the rest runs against a mock |
-| II, for buffs | Pass: the add-on never uses an item by itself; the click does |
 | V. No Dependencies | Pass |
 
 Re-checked after design: no change.
@@ -62,7 +60,6 @@ RaidNightPrep/            # the folder that goes into Interface/AddOns
 ├── Tracker.lua           # snapshots and letters on the way
 ├── Sender.lua            # split, attach, verify, mail
 ├── UI.lua                # checklist window
-├── Buffs.lua             # buff reminder with secure buttons
 └── Main.lua              # events, slash commands, self-check
 tests/
 ├── mock.lua              # simulated client

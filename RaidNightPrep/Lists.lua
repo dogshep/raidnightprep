@@ -54,33 +54,6 @@ ns.DEFAULT_LISTS = {
 -- Bind when picked up, so they can never be mailed.
 ns.SOULBOUND = { [8410] = true, [8411] = true, [8412] = true }
 
--- Items that leave a buff worth keeping up. `spell` is the buff. Only one buff of a
--- `group` can be active at a time. `stone` items go on a weapon of that kind.
-ns.BUFFS = {
-	[274275] = { spell = 1293742, group = "flask" },
-	[13510] = { spell = 17626, group = "flask" },
-	[9206] = { spell = 11405 },
-	[13452] = { spell = 17538 },
-	[12820] = { spell = 17038 },
-	[20452] = { spell = 1248422 },
-	[250329] = { spell = 1250920 },
-	[8410] = { spell = 10667, group = "blasted" },
-	[8412] = { spell = 10669, group = "blasted" },
-	[8411] = { spell = 10668, group = "blasted" },
-	[12217] = { spell = 15852 },
-	[17048] = { spell = 20875 },
-	[20004] = { spell = 24361 },
-	[9088] = { spell = 11371 },
-	[12404] = { stone = "sharp", enchant = 1643 },
-	[12643] = { stone = "blunt", enchant = 1703 },
-}
-
--- Other buffs that fill the same place, so they count as covered.
-ns.GROUP_SPELLS = {
-	flask = { 17626, 1293742, 17627, 17628, 17629 },
-	blasted = { 10667, 10668, 10669, 10692, 10693, 24382, 24383, 24417 },
-}
-
 ns.DEFAULT_NAMES = {}
 for _, list in pairs(ns.DEFAULT_LISTS) do
 	for _, item in ipairs(list) do

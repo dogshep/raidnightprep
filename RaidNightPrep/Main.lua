@@ -1,5 +1,5 @@
 local addonName, ns = ...
-local Core, Tracker, Sender, UI, Buffs = ns.Core, ns.Tracker, ns.Sender, ns.UI, ns.Buffs
+local Core, Tracker, Sender, UI = ns.Core, ns.Tracker, ns.Sender, ns.UI
 
 function ns.Print(text)
 	print("|cff69b4ffRaid Night Prep:|r " .. text)
@@ -8,7 +8,6 @@ end
 -- Something the window shows may have changed.
 function ns.Changed()
 	UI.Refresh()
-	Buffs.Queue()
 end
 
 function RaidNightPrep_Toggle()
@@ -23,10 +22,7 @@ local on = {}
 function on.PLAYER_LOGIN()
 	Tracker.Load()
 	Tracker.Snapshot()
-	Buffs.Load()
 	for event in pairs(on) do events:RegisterEvent(event) end
-	events:RegisterUnitEvent("UNIT_AURA", "player")
-	Buffs.Queue()
 end
 
 function on.BAG_UPDATE_DELAYED()
@@ -61,12 +57,6 @@ on.MAIL_SUCCESS = Sender.OnEvent
 on.MAIL_FAILED = Sender.OnEvent
 
 function on.ITEM_DATA_LOAD_RESULT() ns.Changed() end
-on.UNIT_AURA = Buffs.Queue
-on.PLAYER_EQUIPMENT_CHANGED = Buffs.Queue
-on.GROUP_ROSTER_UPDATE = Buffs.Queue
-on.PLAYER_ENTERING_WORLD = Buffs.Queue
-on.PLAYER_REGEN_ENABLED = Buffs.Queue
-on.PLAYER_REGEN_DISABLED = Buffs.OnCombat
 
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_, event) on[event](event) end)
@@ -81,8 +71,6 @@ function commands.help()
 	print("  /rnp check  test that everything the add-on needs is there")
 	print("  /rnp status  one line per raider")
 	print("  /rnp add <item link or ID> <number> [dps or tank]  add or change an item")
-	print("  /rnp buffs <minutes or off>  when to offer a buff again (now "
-		.. (ns.db.buffMinutes > 0 and ns.db.buffMinutes .. " minutes" or "off") .. ")")
 	print("  /rnp stop  stop sending")
 	print("  /rnp clearmail  forget letters on the way to the raider shown")
 	print("  /rnp forget <full name>  forget a character")
@@ -114,8 +102,6 @@ function commands.check()
 	line(ns.me.name and ns.me.name ~= "", "this character is \"" .. tostring(ns.me.name) .. "\", mail will use that name")
 	line(SendMail and ClickSendMailItemButton and ClearSendMail and GetSendMailItem and SetSendMailShowing, "mail functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
-	line(C_UnitAuras.GetPlayerAuraBySpellID and C_Item.GetWeaponEnchantInfo and C_Secrets, "buff functions")
-	line(CharacterFrame ~= nil, "character window found")
 	local waiting, different = 0, 0
 	for id, expected in pairs(ns.DEFAULT_NAMES) do
 		local name = C_Item.GetItemNameByID(id)
@@ -152,17 +138,6 @@ function commands.add(rest)
 	Tracker.SetWant(id, want, use)
 	ns.Print(ns.ItemName(id) .. ": target is now " .. want .. ".")
 	ns.Changed()
-end
-
-function commands.buffs(rest)
-	local minutes = rest == "off" and 0 or tonumber(rest)
-	if not minutes or minutes < 0 then
-		ns.Print("Use: /rnp buffs 20, or /rnp buffs off")
-		return
-	end
-	ns.db.buffMinutes = minutes
-	ns.Print(minutes == 0 and "Buff reminders are off." or "Buffs are offered again at " .. minutes .. " minutes.")
-	Buffs.Queue()
 end
 
 function commands.stop() Sender.Stop() end

@@ -1,4 +1,4 @@
--- A small simulated WoW client: bags, bank, cursor, mail, buffs, timers.
+-- A small simulated WoW client: bags, bank, cursor, mail, timers.
 -- It answers late, like the real one, so waiting code is really exercised.
 local Mock = {}
 Mock.__index = Mock
@@ -9,8 +9,8 @@ local LAG = 0.2 -- seconds before the "server" answers
 local function widget()
 	local w = { shown = true, scripts = {}, attrs = {} }
 	local real = {
-		Show = function(s) s:guard("Show") s.shown = true if s.scripts.OnShow then s.scripts.OnShow(s) end end,
-		Hide = function(s) s:guard("Hide") s.shown = false if s.scripts.OnHide then s.scripts.OnHide(s) end end,
+		Show = function(s) s.shown = true if s.scripts.OnShow then s.scripts.OnShow(s) end end,
+		Hide = function(s) s.shown = false if s.scripts.OnHide then s.scripts.OnHide(s) end end,
 		SetShown = function(s, v) s.shown = v and true or false end,
 		IsShown = function(s) return s.shown end,
 		SetScript = function(s, k, f) s.scripts[k] = f end,
@@ -20,14 +20,9 @@ local function widget()
 		SetChecked = function(s, v) s.checked = v end,
 		GetChecked = function(s) return s.checked end,
 		SetEnabled = function(s, v) s.enabled = v end,
-		SetAttribute = function(s, k, v) s:guard("SetAttribute") s.attrs[k] = v end,
+		SetAttribute = function(s, k, v) s.attrs[k] = v end,
 		HasFocus = function() return false end,
-		GetEffectiveScale = function() return 1 end,
-		GetRight = function() return 400 end, GetTop = function() return 700 end,
 		GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
-		guard = function(s, what)
-			if s.secure and Mock.now.combat then error("protected in combat: " .. what) end
-		end,
 	}
 	return setmetatable(w, { __index = function(_, k)
 		if real[k] then return real[k] end
@@ -42,8 +37,8 @@ function Mock.new(opts)
 	local m = setmetatable({
 		time = 1000, timers = {}, guid = opts.guid, first = opts.first, surname = opts.surname,
 		bags = {}, bank = opts.bank or {}, size = opts.size or { [0] = 16, 16, 16, 16, 16, 0 },
-		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {}, auras = {}, enchants = {},
-		equipped = {}, bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
+		money = 100000, out = {}, sentTo = opts.world or {}, inbox = {},
+		bound = { [8410] = true }, frames = {}, letters = 0, lag = LAG,
 	}, Mock)
 	for bag = 0, 5 do m.bags[bag] = {} end
 	Mock.now = m
@@ -107,13 +102,12 @@ function Mock:install(db)
 	G.print = function(s) table.insert(m.out, s) end
 	G.UISpecialFrames, G.SlashCmdList = {}, {}
 	G.GameTooltip, G.GameTooltip_Hide = widget(), function() end
-	G.UIParent, G.SendMailFrame, G.CharacterFrame = widget(), widget(), widget()
-	SendMailFrame.shown, CharacterFrame.shown = false, false
-	G.CreateFrame = function(_, _, parent, template)
+	G.UIParent, G.SendMailFrame = widget(), widget()
+	SendMailFrame.shown = false
+	G.CreateFrame = function()
 		local f = widget()
 		f.RegisterEvent = function(s, e) s.events = s.events or {} s.events[e] = true end
 		f.RegisterUnitEvent = f.RegisterEvent
-		if template == "SecureActionButtonTemplate" then f.secure, parent.secure = true, true end
 		table.insert(m.frames, f)
 		return f
 	end
@@ -127,8 +121,7 @@ function Mock:install(db)
 		end,
 	}
 	G.geterrorhandler = function() return function(e) error(e, 0) end end
-	G.Enum = { GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 },
-		WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+	G.Enum = { GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
 	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	G.C_GameRules = { IsGameRuleActive = function() return false end }
 	G.UnitNameUnmodified = function() return m.first, m.surname end
@@ -136,10 +129,6 @@ function Mock:install(db)
 	G.UnitFactionGroup = function() return "Horde", "Horde" end
 	G.GetBuildInfo = function() return "1.60.1", "71619", "", 16001 end
 	G.NUM_TOTAL_EQUIPPED_BAG_SLOTS, G.ATTACHMENTS_MAX_SEND, G.ATTACHMENTS_MAX_RECEIVE = 5, 12, 16
-	G.InCombatLockdown = function() return m.combat or false end
-	G.IsInRaid = function() return m.raid or false end
-	G.IsInInstance = function() return false, "none" end
-	G.GetInventoryItemID = function(_, slot) return m.equipped[slot] end
 
 	-- Bags and cursor
 	local cursor
@@ -184,8 +173,6 @@ function Mock:install(db)
 		GetItemCount = function(id, bank) return m:total(id) + (bank and m.bank[id] or 0) end,
 		GetItemNameByID = function(id) return Mock.names and Mock.names[id] end,
 		GetItemIconByID = function() return 1 end, RequestLoadItemDataByID = function() end,
-		GetItemInfoInstant = function(id) return id, "", "", "", 1, 2, id end, -- weapon ID doubles as subclass
-		GetWeaponEnchantInfo = function(hand) return m.enchants[hand] or {} end,
 	}
 
 	-- Mail
@@ -228,14 +215,6 @@ function Mock:install(db)
 		local n = 0
 		for id, count in pairs(m.inbox[i].items) do n = n + 1 if n == a then return "x", id, 1, count end end
 	end
-
-	-- Buffs
-	G.C_Secrets = { ShouldAurasBeSecret = function() return m.combat or false end }
-	G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
-		if m.combat then error("buffs are secret in combat") end
-		local a = m.auras[id]
-		return a and { expirationTime = a.left and m.time + a.left or 0, duration = a.duration } or nil
-	end }
 
 	-- Load the add-on in TOC order.
 	local ns = {}

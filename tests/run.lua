@@ -15,7 +15,7 @@ local function test(name, fn)
 	if ok then passed = passed + 1 else failed = failed + 1 realPrint("FAIL " .. name .. "\n  " .. err) end
 end
 
-local MONGOOSE, FAP, STONE, ROIDS, RUM = 13452, 5634, 12404, 8410, 17048
+local MONGOOSE, FAP, ROIDS = 13452, 5634, 8410
 
 -- The main, seen by the add-on once, with some items already held.
 local function mainDB(held, lists)
@@ -272,118 +272,6 @@ test("commands: add, remove, reset, check", function()
 	slash("check")
 	Mock.names = nil
 	assert(not table.concat(m.out, "\n"):find("FAILED"), table.concat(m.out, "\n"))
-end)
-
--- Buffs -------------------------------------------------------------------------------
-
-local HOUR = 3600
-local function buffMain(held, items)
-	local db, m, ns = mainDB(held, only(unpack(items)))
-	m:run(1)
-	return m, ns, function() ns.Buffs.Queue() m:run(0.5) return ns.Buffs.panel and ns.Buffs.panel:IsShown() or false end
-end
-local function entries(ns)
-	local out = {}
-	for i, e in ipairs(ns.Buffs.panel.entries) do out[i] = e.id .. (e.slot and "@" .. e.slot or "") end
-	return table.concat(out, " ")
-end
-
-test("a buff is offered at 20 minutes and the button uses the item", function()
-	local m, ns, shown = buffMain({ [MONGOOSE] = 3 }, { { MONGOOSE, 20 } })
-	m.auras[17538] = { left = 21 * 60, duration = HOUR }
-	eq(shown(), false, "21 minutes left")
-	m.auras[17538].left = 20 * 60
-	eq(shown(), true, "20 minutes left")
-	local button
-	for _, f in ipairs(m.frames) do if f.attrs.item then button = f end end
-	eq(button.attrs.type, "item")
-	eq(button.attrs.item, "item:" .. MONGOOSE)
-	assert(button.text:GetText():find("20 minutes left"), button.text:GetText())
-	m.auras[17538].left = HOUR
-	eq(shown(), false, "refreshed")
-end)
-
-test("short buffs are due at a third of their length", function()
-	local m, ns, shown = buffMain({ [RUM] = 3 }, { { RUM, 20 } })
-	m.auras[20875] = { left = 10 * 60, duration = 15 * 60 }
-	eq(shown(), false)
-	m.auras[20875].left = 5 * 60
-	eq(shown(), true)
-end)
-
-test("missing buffs: only in a raid, or beside the character window", function()
-	local m, ns, shown = buffMain({ [MONGOOSE] = 3 }, { { MONGOOSE, 20 }, { RUM, 20 } })
-	eq(shown(), false, "in town")
-	m.raid = true
-	eq(shown(), true, "in a raid")
-	eq(entries(ns), "13452", "only what I carry")
-	m.raid = false
-	CharacterFrame:Show()
-	eq(shown(), true)
-	eq(entries(ns), "13452 17048", "everything")
-	CharacterFrame:Hide()
-	eq(shown(), false)
-end)
-
-test("combat: hides first, then touches nothing until it ends", function()
-	local m, ns, shown = buffMain({ [MONGOOSE] = 3 }, { { MONGOOSE, 20 } })
-	m.auras[17538] = { left = 600, duration = HOUR }
-	eq(shown(), true)
-	m:fire("PLAYER_REGEN_DISABLED")
-	m.combat = true
-	eq(ns.Buffs.panel:IsShown(), false)
-	m:fire("UNIT_AURA", "player")
-	CharacterFrame:Show()
-	m:run(15)
-	eq(ns.Buffs.panel:IsShown(), false)
-	CharacterFrame:Hide()
-	m.combat = false
-	m:fire("PLAYER_REGEN_ENABLED")
-	m:run(0.5)
-	eq(ns.Buffs.panel:IsShown(), true)
-end)
-
-test("closing the panel keeps it closed until something new is due", function()
-	local m, ns, shown = buffMain({ [MONGOOSE] = 3, [RUM] = 3 }, { { MONGOOSE, 20 }, { RUM, 20 } })
-	m.auras[17538] = { left = 600, duration = HOUR }
-	m.auras[20875] = { left = 800, duration = 900 }
-	eq(shown(), true)
-	m:click(ns.Buffs.panel.close)
-	eq(shown(), false)
-	m.auras[20875].left = 60
-	eq(shown(), true)
-	eq(entries(ns), "17048")
-end)
-
-test("one flask and one Blasted Lands buff cover their group", function()
-	local db, m, ns = mainDB({})
-	local C, B, G = ns.Core, ns.BUFFS, ns.GROUP_SPELLS
-	local targets = { { id = 274275 }, { id = 13510 }, { id = 8410 }, { id = 8412 }, { id = 8411 } }
-	local due = C.BuffsDue(targets, B, G, {}, {}, { [13510] = 1, [8412] = 1 }, 1200)
-	eq(#due, 2) eq(due[1].id, 13510) eq(due[2].id, 8412)
-	due = C.BuffsDue(targets, B, G, { [17626] = { left = 7000, duration = 7200 }, [10668] = { left = 60, duration = HOUR } }, {}, {}, 1200)
-	eq(#due, 1) eq(due[1].id, 8411)
-end)
-
-test("stones: right kind, right hand, not over another enchant", function()
-	local m, ns, shown = buffMain({ [STONE] = 10, [12643] = 10 }, { { STONE, 10 }, { 12643, 10 } })
-	m.raid = true
-	m.equipped = { [16] = 7, [17] = 4 } -- sword, mace
-	eq(shown(), true)
-	eq(entries(ns), "12404@16 12643@17")
-	m.enchants[0] = { { hasEnchant = true, enchantID = 1643, timeLeft = 25 * 60 * 1000 } }
-	m.enchants[1] = { { hasEnchant = true, enchantID = 9999, timeLeft = 1000 } }
-	eq(shown(), false)
-	m.enchants[0][1].timeLeft = 5 * 60 * 1000
-	eq(shown(), true)
-	eq(entries(ns), "12404@16")
-end)
-
-test("reminders can be turned off", function()
-	local m, ns, shown = buffMain({ [MONGOOSE] = 3 }, { { MONGOOSE, 20 } })
-	m.raid = true
-	SlashCmdList.RAIDNIGHTPREP("buffs off")
-	eq(shown(), false)
 end)
 
 realPrint(("%d passed, %d failed"):format(passed, failed))

@@ -15,13 +15,6 @@ Letters on the way count as covered, so a second bank toon does not send the sam
 The checklist works anywhere with `/rnp`: it shows which toon has what, and what you still have to buy or craft.
 Change a number in the list, set it to 0 to remove the item, or drag an item onto the window to add it.
 
-## Buff reminder
-On your main, a small panel offers buffs from your lists that have 20 minutes or less left (shorter buffs: a third of their
-length). Click an entry to use the item. In a raid it also offers missing buffs. Next to the character window it lists everything.
-`/rnp buffs 15` changes the time and `/rnp buffs off` turns it off.
-
-The game blocks add-ons from reading buffs in combat, so the panel hides during fights.
-
 ## Good to know
 - R.O.I.D.S., Ground Scorpok Assay and Lung Juice Cocktail are soulbound and cannot be mailed.
 - Items in a bank toon's bank have to be taken out first. The list tells you how many.

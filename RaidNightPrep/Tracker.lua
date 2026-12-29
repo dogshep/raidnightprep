@@ -46,7 +46,6 @@ function Tracker.Load()
 	db.nextTag = db.nextTag or 1
 	db.chars = db.chars or {}
 	db.lists = db.lists or Tracker.DefaultLists()
-	db.buffMinutes = db.buffMinutes or 20
 	ns.db = db
 
 	local key = UnitGUID("player")
