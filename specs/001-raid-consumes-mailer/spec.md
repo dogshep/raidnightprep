@@ -126,6 +126,8 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - **FR-015**: A new raider MUST start on the starter list of the talent tree with the most points. When that is not clear, the user picks. A raider that has lists keeps them.
 - **FR-016**: At the auction house, System MUST offer to buy exactly what no character has, after a price check the user starts.
 - **FR-017**: System MUST show the final price of each purchase and MUST NOT spend gold without a separate click on it.
+- **FR-021**: At a mailbox on a raider, System MUST offer to send everything mailable on its lists back to one remembered bank character, as a separate step with its own confirm. It MUST NOT open by itself.
+- **FR-022**: Letters to any character MUST count as held by it, so returned items are not offered for buying.
 - **FR-020**: Items sold as separate auctions MUST be bought one at a time, each at its shown buyout price after its own click.
 - **FR-019**: System MUST drop an unconfirmed purchase as soon as the checklist no longer asks for exactly that item and number.
 - **FR-018**: System MUST count a purchase as in the mail until it is taken out, and MUST NOT offer an item again after a purchase without an answer.

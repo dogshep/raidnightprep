@@ -15,6 +15,11 @@ Letters on the way count as covered, so a second bank toon does not send the sam
 At a banker the checklist opens too, if this toon's bank has something your main still needs. One click moves exactly
 that into the bags, ready to send.
 
+## After the raid
+Open a mailbox on your raider and type `/rnp back` (or open the checklist and click **Send leftovers back**). It lists what is
+left. Untick what you want to keep, then click **Confirm**. With several bank toons, pick one with the button at the top; it is
+remembered. Your raider's list then shows the items as being on that toon, so you are not told to buy them again.
+
 ## Buy the rest
 Open the auction house on any character. If your main is still short of something, the checklist opens.
 1. Click **Check prices**. Each missing item shows what it costs. Untick what is too dear.

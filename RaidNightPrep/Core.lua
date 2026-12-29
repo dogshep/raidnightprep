@@ -106,20 +106,21 @@ function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
 		row.mail = Core.InMail(raider, id)
 		row.short = math.max(0, row.want - row.held - row.mail)
 		row.soulbound = soulbound[id] or false
-		row.send, row.here, row.post, row.others, row.need, row.buy = 0, 0, 0, {}, row.short, 0
+		row.send, row.here, row.post, row.others, row.need, row.buy, row.back = 0, 0, 0, {}, row.short, 0, 0
 		if not row.soulbound then
+			if raiderKey == meKey then row.back = sendable[id] or 0 end
 			if raiderKey ~= meKey then
 				-- A raider only gives away what is above its own target.
 				local spare = Core.Held(me, id) - (mine[id] and mine[id].want or 0)
 				row.send = math.max(0, math.min(row.short, sendable[id] or 0, spare))
 				row.here = math.max(0, math.min(me.bank[id] or 0, spare - row.send, row.short - row.send))
-				row.post = math.max(0, math.min(Core.Waiting(me, id), spare + Core.Waiting(me, id) - row.send - row.here,
+				row.post = math.max(0, math.min(Core.InMail(me, id), spare + Core.InMail(me, id) - row.send - row.here,
 					row.short - row.send - row.here))
 			end
 			local elsewhere = 0
 			for key, char in pairs(db.chars) do
 				if key ~= raiderKey and key ~= meKey and char.side == raider.side and not char.raider then
-					local n = Core.Held(char, id) + Core.Waiting(char, id)
+					local n = Core.Held(char, id) + Core.InMail(char, id)
 					if n > 0 then
 						row.others[#row.others + 1] = { name = char.name, count = n }
 						elsewhere = elsewhere + n

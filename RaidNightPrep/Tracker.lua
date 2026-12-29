@@ -293,6 +293,25 @@ function Tracker.Raiders()
 	return keys
 end
 
+-- Characters that can get the leftovers, by name.
+function Tracker.BankToons()
+	local keys = {}
+	for key, char in pairs(ns.db.chars) do
+		if key ~= ns.meKey and not char.raider and char.side == ns.me.side then keys[#keys + 1] = key end
+	end
+	table.sort(keys, function(a, b) return ns.db.chars[a].name < ns.db.chars[b].name end)
+	return keys
+end
+
+-- The one that was picked. With only one to pick from, that one.
+function Tracker.BankToon()
+	local keys = Tracker.BankToons()
+	for _, key in ipairs(keys) do
+		if key == ns.db.bankToon then return key end
+	end
+	return #keys == 1 and keys[1] or nil
+end
+
 -- The raider the window is about.
 function Tracker.Viewed()
 	local function ok(key)

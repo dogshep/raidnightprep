@@ -104,6 +104,7 @@ function commands.help()
 	print("  /rnp check  test that everything the add-on needs is there")
 	print("  /rnp status  one line per raider")
 	print("  /rnp add <item link or ID> <number> [list name]  add or change an item")
+	print("  /rnp back  at a mailbox, send leftovers back to your bank toon")
 	print("  /rnp stop  stop sending or taking out")
 	print("  /rnp clearmail  forget letters on the way to the raider shown")
 	print("  /rnp forget <full name>  forget a character")
@@ -188,6 +189,14 @@ function commands.add(rest)
 	Tracker.SetWant(id, want, use)
 	ns.Print(ns.ItemName(id) .. ": target is now " .. want .. ".")
 	ns.Changed()
+end
+
+function commands.back()
+	if not ns.mailOpen or not ns.me.raider then
+		ns.Print("Open a mailbox on the character that raids, then type /rnp back.")
+		return
+	end
+	UI.SendBack()
 end
 
 function commands.stop() Sender.Stop() end
