@@ -8,7 +8,6 @@ ns.UI = UI
 local WIDTH, ROW, VISIBLE = 610, 22, 20
 local STATUS_X = 298 -- the status column takes the rest of the row
 local MATCHES = 8 -- most suggestions the add box shows
-local EMPTY_LIST = "My own list"
 local frame
 local lines = {}
 local returning = false -- since when the player is choosing what goes back to the bank toon
@@ -369,14 +368,17 @@ local function listMenu(_, root)
 		say("")
 		ns.Changed()
 	end
-	local names = Tracker.ListNames()
+	local names = {}
+	for _, name in ipairs(Tracker.ListNames()) do
+		if Tracker.IsOwnList(name) then names[#names + 1] = name end
+	end
 	if #names > 0 then
 		root:CreateTitle("Your lists")
 		for _, name in ipairs(names) do root:CreateCheckbox(name, used, toggle, name) end
 	end
 	local function starters(menu, class)
 		for _, spec in ipairs(ns.STARTERS[class]) do
-			if not ns.db.lists[spec.name] then menu:CreateCheckbox(spec.name, used, toggle, spec.name) end
+			if not Tracker.IsOwnList(spec.name) then menu:CreateCheckbox(spec.name, used, toggle, spec.name) end
 		end
 	end
 	root:CreateTitle("Starter lists")
@@ -389,7 +391,20 @@ local function listMenu(_, root)
 			starters(root:CreateButton((LOCALIZED_CLASS_NAMES_MALE or {})[class] or class), class)
 		end
 	end
-	if not ns.db.lists[EMPTY_LIST] then root:CreateCheckbox(EMPTY_LIST .. " (empty)", used, toggle, EMPTY_LIST) end
+	local empty = Tracker.EMPTY_LIST
+	if not Tracker.IsOwnList(empty) then root:CreateCheckbox(empty .. " (empty)", used, toggle, empty) end
+	if #names > 0 then
+		local delete = root:CreateButton("Delete a list")
+		for _, name in ipairs(names) do
+			-- One level deeper to confirm, because a deleted list cannot be brought back.
+			delete:CreateButton(name):CreateButton("Yes, delete " .. name, function()
+				finishEdit()
+				Tracker.DeleteList(name)
+				say(("Deleted the %s list."):format(name))
+				ns.Changed()
+			end)
+		end
+	end
 end
 
 -- Which character gets the leftovers.

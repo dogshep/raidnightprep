@@ -18,7 +18,7 @@ Nothing is moved, mailed or bought until you click. Untick an item to leave it o
 - **Shows where things are.** Each row says ready, how many can be sent, which character has it, or how many you still have to get.
 - **Buys only what is missing.** You see what every item costs before you spend anything, and each purchase needs its own confirm. It warns you when the price went up, or when the last pieces cost much more than the first. Removing or changing an item cancels its purchase if you have not confirmed it yet.
 - **A starter list for every spec**, 28 in all, based on Wowhead's class guides for WoW: Forever. A new raider gets the one that fits its talents. Feral tanks choose theirs from the menu. Pick more than one list and the larger number counts, or start with an empty list.
-- **Lists you can edit in seconds.** Type part of a name to add an item, even one you do not own yet, and mouse over a result to see its tooltip. Click a number to change it, click the x to remove an item, or drag an item onto the window.
+- **Lists you can edit in seconds.** Type part of a name to add an item, even one you do not own yet, and mouse over a result to see its tooltip. Click a number to change it, click the x to remove an item, or drag an item onto the window. Delete a whole list from the list menu.
 - **Several raiders and several bank characters.** Click the name at the top to switch raider.
 - **Checks each letter before it goes out**, and stops if the attachments do not match the plan.
 

@@ -58,8 +58,9 @@ function menu()
 	function root:CreateCheckbox(text, isSelected, setSelected, data)
 		table.insert(self.items, { text = text, on = function() return isSelected(data) end, click = function() setSelected(data) end })
 	end
-	function root:CreateButton(text)
+	function root:CreateButton(text, click)
 		local sub = menu()
+		sub.click = click
 		sub.text = text
 		table.insert(self.items, sub)
 		return sub

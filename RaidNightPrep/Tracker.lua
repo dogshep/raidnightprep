@@ -87,10 +87,43 @@ function Tracker.ListNames()
 	return names
 end
 
--- Pick a list for a raider or drop it. The first pick makes the player's own copy.
+Tracker.EMPTY_LIST = "My own list" -- the one that starts without items
+
+-- Is this list the player's own: made by them, or a starter list they changed?
+function Tracker.IsOwnList(name)
+	local list, starter = ns.db.lists[name], Tracker.Starter(name)
+	if not list then return false end
+	if not starter then return name ~= Tracker.EMPTY_LIST or #list > 0 end
+	if #list ~= #starter then return true end
+	local want = {}
+	for _, item in ipairs(starter) do want[item.id] = item.want end
+	for _, item in ipairs(list) do
+		if want[item.id] ~= item.want then return true end
+	end
+	return false
+end
+
+-- A starter list that was only picked, not changed, goes again once no raider uses it.
+local function dropUnused()
+	for name in pairs(ns.db.lists) do
+		local used = false
+		for _, char in pairs(ns.db.chars) do used = used or char.use[name] end
+		if not used and not Tracker.IsOwnList(name) then ns.db.lists[name] = nil end
+	end
+end
+
+-- For every raider. A starter list can be picked again as it was.
+function Tracker.DeleteList(name)
+	ns.db.lists[name] = nil
+	for _, char in pairs(ns.db.chars) do char.use[name] = nil end
+	Tracker.Snapshot()
+end
+
+-- Pick a list for a raider or drop it. The first pick makes a copy that can be changed.
 function Tracker.UseList(key, name, on)
 	if on and not ns.db.lists[name] then ns.db.lists[name] = Tracker.Starter(name) or {} end
 	ns.db.chars[key].use[name] = on or nil
+	dropUnused()
 	Tracker.Snapshot()
 end
 
@@ -124,6 +157,7 @@ function Tracker.Load()
 	me.name, me.side, me.class = fullName(), side(), select(2, UnitClass("player"))
 	db.chars[key] = me
 	ns.meKey, ns.me = key, me
+	dropUnused()
 
 	local cutoff = time() - MAIL_LIFE
 	for _, char in pairs(db.chars) do
