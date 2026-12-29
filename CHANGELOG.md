@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1
+- An item that is partly in the mail now says so: "16 in the mail, get 4 more".
+
 ## 0.2.0
 - At a banker, one click takes the items your raider needs out of the bank.
 - Add items by typing part of the name, also items you do not own. Remove an item with the x on its row.

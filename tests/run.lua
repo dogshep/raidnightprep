@@ -503,6 +503,15 @@ test("commands: add, remove, reset, check", function()
 	assert(not table.concat(m.out, "\n"):find("FAILED"), table.concat(m.out, "\n"))
 end)
 
+test("partly in the mail: says so next to what is missing", function()
+	local db = mainDB({}, only({ MONGOOSE, 20 }))
+	local m, ns = banker(db, function(m) m:put(0, 1, MONGOOSE, 16) end)
+	send(m, ns)
+	for _, f in ipairs(m.frames) do
+		if f.row then eq((f.status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), "16 in the mail, get 4 more") end
+	end
+end)
+
 test("on the main: says how many each toon has and what is still missing", function()
 	local db = mainDB({}, only({ MONGOOSE, 20 }, { FAP, 5 }, { ROIDS, 1 }))
 	banker(db, function(m) m:put(0, 1, MONGOOSE, 8) m:put(0, 2, FAP, 9) end, { first = "Shep" })

@@ -44,6 +44,7 @@ local function statusText(row)
 		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
 		return text
 	end
+	if row.mail > 0 then return BLUE .. row.mail .. " in the mail|r" .. RED .. ", get " .. row.need .. " more|r" end
 	return RED .. "Get " .. row.need .. " more|r"
 end
 
