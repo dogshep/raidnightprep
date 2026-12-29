@@ -39,8 +39,9 @@ The checklist works anywhere with `/rnp`: it shows which toon has what, and what
   need to own it. An item ID works too, and so does dragging an item onto the window.
 - **Change**: click a number and type.
 - **Remove**: click the x at the end of the row.
+- **Delete a whole list**: click the list button, then **Delete a list**. It is gone for all your raiders.
 
-Changes go to the lists you picked for that raider. Your copy of a starter list is yours to edit, and updates never change it.
+Changes go to the lists you picked for that raider. A starter list moves to "Your lists" once you change it, and updates never change it.
 The starter items follow the December 2026 class guides on [Wowhead](https://www.wowhead.com/forever/guides/classes). The
 guides give no quantities, so the numbers are our own.
 

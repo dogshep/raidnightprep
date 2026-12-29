@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+- Delete a list: click the list button, then "Delete a list".
+- Picking a starter list no longer puts it under "Your lists". It moves there once you change it.
+
 ## 0.4.0
 - After a raid, send leftover consumables back to a bank character. At a mailbox on your raider, type `/rnp back` or use the button on the checklist, untick what you want to keep, and confirm.
 

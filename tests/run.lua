@@ -573,6 +573,59 @@ test("on the main: says how many each toon has and what is still missing", funct
 	eq(text[ROIDS], "Soulbound, can't be mailed")
 end)
 
+test("lists: a starter list is only the player's own once it is changed", function()
+	local ui = editing({ DPS = { { id = FAP, want = 5 } } })
+	local function menu() ui.m:click(ui.f.lists) return ui.m.menu end
+	local function yours(name)
+		local m = menu()
+		local delete = m:find("Delete a list")
+		return delete ~= nil and delete:find(name) ~= nil
+	end
+	menu():find("Fury Warrior").click()
+	eq(yours("Fury Warrior"), false) eq(menu():find("Fury Warrior").on(), true, "still ticked")
+	assert(#ui.ns.Tracker.Rows() > 5)
+	menu():find("Fury Warrior").click()
+	eq(ui.db.lists["Fury Warrior"], nil, "nothing left behind")
+	menu():find("Fury Warrior").click()
+	local item = ui.db.lists["Fury Warrior"][1]
+	item.want = item.want + 1
+	eq(yours("Fury Warrior"), true)
+	menu():find("Fury Warrior").click()
+	assert(ui.db.lists["Fury Warrior"], "a changed list is kept when it is not used")
+	menu():find("My own list (empty)").click()
+	eq(yours("My own list"), false)
+	ui.type("mongoose") ui.enter(ui.f.add)
+	eq(yours("My own list"), true)
+end)
+
+test("lists: deleting takes a second step, for every raider, and starters come back as they were", function()
+	local ui = editing({ DPS = { { id = FAP, want = 5 } }, ["Fury Warrior"] = { { id = FAP, want = 1 } } }, { DPS = true, ["Fury Warrior"] = true })
+	ui.db.chars.other = { name = "Other", bags = {}, bank = {}, mail = {}, waiting = {}, use = { DPS = true } }
+	local function delete(name)
+		ui.m:click(ui.f.lists)
+		return ui.m.menu:find("Delete a list"):find(name)
+	end
+	eq(delete("DPS").click, nil, "the name alone does nothing")
+	delete("DPS"):find("Yes, delete DPS").click()
+	eq(ui.db.lists.DPS, nil) eq(ui.db.chars.other.use.DPS, nil) eq(ui.ns.me.use.DPS, nil)
+	assert(ui.f.status:GetText():find("Deleted the DPS list"))
+	delete("Fury Warrior"):find("Yes, delete Fury Warrior").click()
+	eq(#ui.ns.Tracker.Rows(), 0)
+	ui.m:click(ui.f.lists)
+	eq(ui.m.menu:find("Delete a list"), nil)
+	ui.m.menu:find("Fury Warrior").click()
+	eq(#ui.db.lists["Fury Warrior"], #ui.ns.Tracker.Starter("Fury Warrior"))
+end)
+
+test("lists: old unused copies of starter lists are cleaned up at login, others stay", function()
+	local db, _, ns = mainDB({}, only({ FAP, 5 }))
+	db.lists["Fury Warrior"], db.lists["Arms Warrior"] = ns.Tracker.Starter("Fury Warrior"), ns.Tracker.Starter("Arms Warrior")
+	table.remove(db.lists["Arms Warrior"])
+	Mock.new({ guid = "main", first = "Shep", surname = "Dog" }):install(db)
+	eq(db.lists["Fury Warrior"], nil)
+	assert(db.lists["Arms Warrior"] and db.lists.DPS and db.lists.Tank)
+end)
+
 -- Leftovers ---------------------------------------------------------------------------
 
 -- The raider at a mailbox after the raid, with some known bank toons.
