@@ -15,6 +15,15 @@ Letters on the way count as covered, so a second bank toon does not send the sam
 At a banker the checklist opens too, if this toon's bank has something your main still needs. One click moves exactly
 that into the bags, ready to send.
 
+## Buy the rest
+Open the auction house on any character. If your main is still short of something, the checklist opens.
+1. Click **Check prices**. Each missing item shows what it costs. Untick what is too dear.
+2. Click **Buy**. The game answers with the final price.
+3. Click **Confirm** to pay. Then the next item is up.
+
+It buys exactly what is missing after counting your toons' bags, banks and mail. Bought items count as in the mail at once.
+Something you buy another way, such as with Auctionator, counts once you open the mailbox.
+
 The checklist works anywhere with `/rnp`: it shows which toon has what, and what you still have to buy or craft.
 
 ## Change the lists

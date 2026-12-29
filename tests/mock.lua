@@ -164,7 +164,7 @@ function Mock:install(db)
 	}
 	G.geterrorhandler = function() return function(e) error(e, 0) end end
 	G.NUM_BAG_SLOTS = 4
-	G.Enum = { BagIndex = { CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 }, GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
+	G.Enum = { AuctionHouseSortOrder = { Price = 0 }, BagIndex = { CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 }, GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
 	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	G.C_GameRules = { IsGameRuleActive = function() return false end }
 	G.UnitNameUnmodified = function() return m.first, m.surname end
@@ -289,6 +289,63 @@ function Mock:install(db)
 		for id, count in pairs(m.inbox[i].items) do n = n + 1 if n == a then return "x", id, 1, count end end
 	end
 
+	-- Auction house. m.market: itemID -> { { price, count, mine }, ... }
+	m.market, m.searches, m.spent, m.asks = m.market or {}, 0, 0, 0
+	local function answer(event, ...)
+		local args = { ... }
+		m:after(m.lag, function() m:fire(event, unpack(args)) end)
+	end
+	local function total(id, count)
+		local sum, left = 0, count
+		for _, t in ipairs(m.market[id] or {}) do
+			local n = math.min(left, t[2] - (t[3] or 0))
+			sum, left = sum + n * t[1], left - n
+		end
+		return left == 0 and sum or nil
+	end
+	local quote
+	G.GetMoneyString = function(n) return n .. "c" end
+	G.C_AuctionHouse = {
+		MakeItemKey = function(id) return { itemID = id } end,
+		GetItemKeyInfo = function(key) return { isCommodity = not (m.notCommodity and m.notCommodity[key.itemID]) } end,
+		IsThrottledMessageSystemReady = function() return not m.throttled end,
+		SendSearchQuery = function(key)
+			m.searches = m.searches + 1
+			if m.ahSilent then return end
+			if not m.market[key.itemID] then answer("COMMODITY_SEARCH_RESULTS_RECEIVED") return end
+			answer("COMMODITY_SEARCH_RESULTS_UPDATED", key.itemID)
+		end,
+		GetNumCommoditySearchResults = function(id) return #(m.market[id] or {}) end,
+		HasFullCommoditySearchResults = function() return true end,
+		RequestMoreCommoditySearchResults = function() error("already full") end,
+		GetCommoditySearchResultInfo = function(id, i)
+			local t = m.market[id][i]
+			return { unitPrice = t[1], quantity = t[2], numOwnerItems = t[3] or 0 }
+		end,
+		StartCommoditiesPurchase = function(id, count)
+			m.asks = m.asks + 1
+			m:after(m.lag, function()
+				local sum = total(id, count)
+				if not sum then m:fire("COMMODITY_PRICE_UNAVAILABLE") return end
+				quote = { id = id, count = count, total = sum, till = m.time + 30 }
+				m:fire("COMMODITY_PRICE_UPDATED", sum / count, sum)
+			end)
+		end,
+		GetQuoteDurationRemaining = function() return quote and math.max(0, quote.till - m.time) or 0 end,
+		CancelCommoditiesPurchase = function() quote = nil end,
+		ConfirmCommoditiesPurchase = function(id, count)
+			assert(quote and quote.id == id and quote.count == count, "confirmed something else than the quote")
+			local q = quote
+			quote = nil
+			m:after(m.lag, function()
+				if m.ahFails then m:fire("COMMODITY_PURCHASE_FAILED") return end
+				m.money, m.spent = m.money - q.total, m.spent + q.total
+				table.insert(m.inbox, { subject = "Auction won", items = { [id] = count } })
+				if not m.ahMute then m:fire("COMMODITY_PURCHASE_SUCCEEDED") end
+			end)
+		end,
+	}
+
 	-- Load the add-on in TOC order.
 	local ns = {}
 	for line in io.lines("RaidNightPrep/RaidNightPrep.toc") do
@@ -309,6 +366,10 @@ end
 function Mock:atBanker(open)
 	self.atBank = open
 	self:fire(open and "BANKFRAME_OPENED" or "BANKFRAME_CLOSED")
+end
+
+function Mock:auction(open)
+	self:fire(open and "AUCTION_HOUSE_SHOW" or "AUCTION_HOUSE_CLOSED")
 end
 
 -- A click as the client does it: mouse down takes the focus away first, unless the box

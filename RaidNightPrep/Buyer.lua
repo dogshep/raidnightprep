@@ -1,0 +1,226 @@
+local _, ns = ...
+local Core, Tracker = ns.Core, ns.Tracker
+
+-- Buys at the auction house. It looks up prices one item at a time. A purchase takes two
+-- clicks: the first asks the game for the final price, the second accepts it. Nothing is
+-- ever bought without that second click.
+local Buyer = { note = "" }
+ns.Buyer = Buyer
+
+local STEP, ANSWER = 0.1, 10 -- seconds between looks, and to wait for an answer
+local SORTS = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+
+-- itemID -> { tiers = { { price =, count = } }, problem = text }. Forgotten when the
+-- auction house closes.
+local offers = {}
+local unsure = {} -- items with a purchase that got no answer: not offered again this visit
+local search -- the running price check: { ids =, at =, asked =, deadline = }
+local order -- the running purchase: { id =, count =, expected =, total =, state =, deadline = }
+local ticker
+
+local function say(text)
+	Buyer.note = text
+	ns.Changed()
+end
+
+function Buyer.State()
+	return order and order.state or search and "checking" or nil
+end
+
+function Buyer.Order() return order end
+function Buyer.Offer(id) return offers[id] end
+function Buyer.Unsure(id) return unsure[id] or false end
+function Buyer.Progress() return search.at, #search.ids end
+
+-- Prices ----------------------------------------------------------------------------
+
+local function endSearch()
+	search = nil
+	local problems = 0
+	for _, offer in pairs(offers) do if offer.problem then problems = problems + 1 end end
+	say(problems > 0 and "Some items could not be priced. The list says why." or "")
+end
+
+local function priced(offer)
+	offers[search.ids[search.at]] = offer
+	search.at, search.asked, search.deadline = search.at + 1, nil, nil
+	if search.at > #search.ids then endSearch() else ns.Changed() end
+end
+
+local function readResults(id)
+	local tiers, total = {}, 0
+	for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+		local result = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+		local count = result and result.quantity - result.numOwnerItems or 0 -- not my own
+		if count > 0 then
+			tiers[#tiers + 1] = { price = result.unitPrice, count = count }
+			total = total + count
+		end
+	end
+	if total < search.need[id] and not C_AuctionHouse.HasFullCommoditySearchResults(id) then
+		search.deadline = GetTime() + ANSWER
+		C_AuctionHouse.RequestMoreCommoditySearchResults(id)
+		return
+	end
+	priced({ tiers = tiers })
+end
+
+local function searchStep()
+	local id, now = search.ids[search.at], GetTime()
+	search.deadline = search.deadline or now + ANSWER
+	if now > search.deadline then
+		if search.received then return readResults(id) end
+		return priced({ tiers = {}, problem = "no answer" })
+	end
+	if search.asked then return end
+	local key = C_AuctionHouse.MakeItemKey(id)
+	local info = C_AuctionHouse.GetItemKeyInfo(key) -- nil until the game has loaded it
+	if not info then return end
+	if not info.isCommodity then
+		return priced({ tiers = {}, problem = "not sold by the piece" })
+	end
+	if not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
+	search.asked, search.received, search.deadline = true, false, now + ANSWER
+	C_AuctionHouse.SendSearchQuery(key, SORTS, false)
+end
+
+-- Purchases -------------------------------------------------------------------------
+
+local function endOrder(text)
+	local quote = order.state ~= "buying"
+	order = nil
+	if quote then C_AuctionHouse.CancelCommoditiesPurchase() end
+	say(text)
+end
+
+local function orderStep()
+	if order.state == "quoted" then
+		if C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then
+			endOrder("The price was only held for a moment. Click to ask again.")
+		end
+	elseif GetTime() > order.deadline then
+		if order.state == "quoting" then
+			offers[order.id] = nil
+			endOrder("The auction house gave no price. Try again.")
+		else
+			unsure[order.id] = true
+			local text = ("No answer about %s. It may have been bought: look in your mail."):format(ns.ItemName(order.id))
+			ns.Print(text)
+			endOrder(text)
+		end
+	end
+end
+
+local function step()
+	if order then orderStep() elseif search then searchStep() end
+	if ticker and not order and not search then
+		ticker:Cancel()
+		ticker = nil
+	end
+end
+
+local function start()
+	ticker = ticker or C_Timer.NewTicker(STEP, step)
+	ns.Changed()
+end
+
+-- rows: { { id =, buy = } }
+function Buyer.Check(rows)
+	if not ns.auctionOpen or order or search or #rows == 0 then return end
+	search = { ids = {}, need = {}, at = 1 }
+	for i, row in ipairs(rows) do
+		search.ids[i], search.need[row.id] = row.id, row.buy
+	end
+	Buyer.note = ""
+	start()
+end
+
+-- First click. The game answers with the final price.
+function Buyer.Ask(id, count)
+	if not ns.auctionOpen or order or search or count < 1 then return end
+	local _, total = Core.Cost(offers[id].tiers, count)
+	order = { id = id, count = count, expected = total, state = "quoting", deadline = GetTime() + ANSWER }
+	Buyer.note = ""
+	C_AuctionHouse.StartCommoditiesPurchase(id, count)
+	start()
+end
+
+-- Second click. Spends the gold.
+function Buyer.Confirm()
+	if not order or order.state ~= "quoted" or GetTime() < order.readyAt then return end
+	if order.total > GetMoney() then return end
+	order.state, order.deadline = "buying", GetTime() + ANSWER
+	C_AuctionHouse.ConfirmCommoditiesPurchase(order.id, order.count)
+	ns.Changed()
+end
+
+-- Drops a price check or a price. A purchase that was confirmed cannot be called back.
+function Buyer.Stop()
+	if search then
+		search = nil
+		say("Stopped.")
+	end
+	if order and order.state ~= "buying" then endOrder("") end
+end
+
+function Buyer.Opened()
+	ns.auctionOpen = true
+	offers, unsure, Buyer.note = {}, {}, ""
+end
+
+function Buyer.Closed()
+	ns.auctionOpen = false
+	Buyer.Stop()
+	offers, Buyer.note = {}, ""
+end
+
+local function quoted(total)
+	-- A price that changes under the mouse is not accepted by a click already on its way.
+	if order.total ~= total then order.readyAt = GetTime() + 0.5 end
+	order.total, order.state = total, "quoted"
+	local text = "Click again to buy, or untick it to skip it."
+	if total > order.expected then
+		text = ("The price went up from %s. "):format(GetMoneyString(order.expected)) .. text
+	else
+		local tiers = offers[order.id] and offers[order.id].tiers or {}
+		local _, _, last = Core.Cost(tiers, order.count)
+		if last and last >= tiers[1].price * 1.5 then
+			text = ("Careful: from %s to %s each. "):format(GetMoneyString(tiers[1].price), GetMoneyString(last)) .. text
+		end
+	end
+	say(text)
+end
+
+function Buyer.OnEvent(event, a, b)
+	if event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
+		if search and search.asked and a == search.ids[search.at] then readResults(a) end
+	elseif event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
+		-- Names no item. It only matters when nothing is for sale and no other event comes.
+		if search and search.asked and not search.received then
+			search.received, search.deadline = true, GetTime() + 1
+		end
+	elseif not order then
+		return
+	elseif event == "COMMODITY_PRICE_UPDATED" then
+		if order.state ~= "buying" then quoted(b) end
+	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+		if order.state ~= "buying" then return end
+		local done = order
+		Tracker.Bought(done.id, done.count)
+		offers[done.id] = nil
+		local text = ("Bought %d %s for %s. Pick it up at a mailbox."):format(done.count, ns.ItemName(done.id), GetMoneyString(done.total))
+		ns.Print(text)
+		endOrder(text)
+	elseif event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
+		offers[order.id] = nil
+		endOrder("That did not go through, somebody may have been faster. Check the price again.")
+	elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
+		-- Could be about something else, so a confirmed purchase gets a moment to answer.
+		if order.state == "buying" then
+			order.deadline = math.min(order.deadline, GetTime() + 2)
+		else
+			offers[order.id] = nil
+			endOrder("The auction house refused. Check the price again.")
+		end
+	end
+end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+- At the auction house, buy exactly what your raider is still missing. It checks prices first, and every purchase shows its final price before you confirm it.
+- Bought items count as in the mail until you take them out.
+
 ## 0.2.2
 - Search results show the item tooltip when the mouse is over them.
 

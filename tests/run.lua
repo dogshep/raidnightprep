@@ -573,5 +573,177 @@ test("on the main: says how many each toon has and what is still missing", funct
 	eq(text[ROIDS], "Soulbound, can't be mailed")
 end)
 
+-- Auction house ----------------------------------------------------------------------
+
+-- A character at the auction house. `list` as for only(), `market` as in the mock.
+local function atAuction(list, market, setup)
+	local db, m, ns = mainDB({}, list)
+	m.money = 1000000
+	for id, offers in pairs(market) do m.market[id] = offers end
+	if setup then setup(m, ns) end
+	m:auction(true)
+	local ah = { m = m, ns = ns, db = db, button = ns.UI.frame and ns.UI.frame.send }
+	function ah.click(seconds) m:click(ah.button) m:run(seconds or 3) end
+	function ah.says(text, what) eq(ah.button:GetText(), text, what) end
+	function ah.line(id)
+		for _, f in ipairs(m.frames) do if f.row and f.remove and f.row.id == id then return f end end
+	end
+	function ah.status(id)
+		return (ah.line(id).status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+	end
+	return ah
+end
+
+test("auction house: prices, then two clicks per item, exactly what is missing", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }, { ROIDS, 1 }), {
+		[MONGOOSE] = { { 10, 5 }, { 12, 100 } }, [FAP] = { { 7, 50 } },
+	}, function(m) m:put(0, 1, MONGOOSE, 12) m:fire("BAG_UPDATE_DELAYED") end)
+	assert(ah.ns.UI.frame:IsShown(), "opens by itself")
+	eq(ah.m.searches, 0, "no traffic before a click")
+	ah.says("Check prices for 2 items")
+	ah.click()
+	eq(ah.m.searches, 2)
+	eq(ah.status(MONGOOSE), "Get 8 more: 86c")
+	assert(ah.ns.UI.frame.status:GetText():find("costs about 121c"), ah.ns.UI.frame.status:GetText())
+	ah.says("Buy 8 Elixir of the Mongoose for 86c")
+	ah.click()
+	eq(ah.m.spent, 0, "asking costs nothing")
+	ah.says("Confirm: buy 8 Elixir of the Mongoose for 86c")
+	ah.click()
+	eq(ah.m.spent, 86)
+	eq(ah.status(MONGOOSE), "8 in the mail")
+	ah.says("Buy 5 Free Action Potion for 35c")
+	ah.click() ah.click()
+	eq(ah.m.spent, 121)
+	ah.says("Nothing to buy")
+	ah.click()
+	eq(ah.m.asks, 2, "nothing bought twice")
+	-- Another visit before the mail is collected.
+	ah.m:auction(false) ah.m:auction(true) ah.ns.UI.Show()
+	ah.says("Nothing to buy")
+	ah.m:auction(false)
+	ah.m:mailbox(true)
+	eq(ah.ns.Tracker.Rows()[1].mail, 8)
+	ah.m:takeAll()
+	eq(ah.ns.Tracker.Rows()[1].mail, 0, "taken out of the mailbox")
+	eq(ah.ns.Tracker.Rows()[1].held, 20)
+end)
+
+test("auction house: fast clicking cannot confirm before the price is there", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+	ah.click()
+	for _ = 1, 3 do ah.m:click(ah.button) ah.m:run(0.05) end
+	eq(ah.m.asks, 1) eq(ah.m.spent, 0)
+end)
+
+test("auction house: a higher final price is pointed out before it is accepted", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+	ah.click()
+	ah.m.market[FAP] = { { 9, 50 } }
+	ah.click()
+	ah.says("Confirm: buy 5 Free Action Potion for 45c")
+	assert(ah.ns.UI.frame.status:GetText():find("went up from 35c"), ah.ns.UI.frame.status:GetText())
+	ah.m:fire("COMMODITY_PRICE_UPDATED", 20, 100)
+	ah.m:click(ah.button)
+	ah.m:run(1)
+	eq(ah.m.spent, 0, "a price that just changed is not accepted by a late click")
+	ah.says("Confirm: buy 5 Free Action Potion for 100c")
+end)
+
+test("auction house: unticking, closing and waiting too long all drop the price", function()
+	local function quoted()
+		local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } })
+		ah.click() ah.click()
+		eq(ah.ns.Buyer.State(), "quoted")
+		return ah
+	end
+	local ah = quoted()
+	local check = ah.line(FAP).check
+	check.checked = false
+	ah.m:click(check)
+	eq(ah.ns.Buyer.State(), nil)
+	ah.says("Tick an item to buy it")
+	ah = quoted()
+	ah.m:auction(false)
+	eq(ah.ns.Buyer.State(), nil) eq(ah.m.spent, 0)
+	eq(ah.ns.UI.frame:IsShown(), false)
+	ah = quoted()
+	ah.m:run(40)
+	ah.says("Buy 5 Free Action Potion for 35c") eq(ah.m.spent, 0)
+end)
+
+test("auction house: few for sale, my own auctions, none for sale, not by the piece", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }, { 13444, 5 }), {
+		[MONGOOSE] = { { 10, 3, 3 }, { 12, 4 } },
+	}, function(m) m.notCommodity = { [13444] = true } end)
+	ah.click(8)
+	eq(ah.status(MONGOOSE), "Get 20 more, only 4 for 48c")
+	eq(ah.status(FAP), "Get 5 more, none for sale")
+	eq(ah.status(13444), "Get 5 more, not sold by the piece")
+	ah.click() ah.click()
+	eq(ah.m.spent, 48)
+	eq(ah.status(MONGOOSE), "Get 16 more")
+	ah.says("Check prices for 1 item")
+end)
+
+test("auction house: not enough gold", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }), {
+		[MONGOOSE] = { { 100, 50 } }, [FAP] = { { 7, 50 } },
+	}, function(m) m.money = 50 end)
+	ah.click()
+	ah.says("Buy 5 Free Action Potion for 35c", "skips what is too dear")
+	ah.click() ah.click()
+	ah.says("Not enough gold: 20 Elixir of the Mongoose for 2000c")
+	eq(ah.button.enabled, false)
+end)
+
+test("auction house: failed and unanswered purchases", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } }, function(m) m.ahFails = true end)
+	ah.click() ah.click() ah.click()
+	eq(ah.m.spent, 0)
+	ah.says("Check prices for 1 item")
+	ah.m.ahFails, ah.m.ahMute = nil, true
+	ah.click() ah.click() ah.click(15)
+	eq(ah.m.spent, 35)
+	eq(ah.status(FAP), "Get 5 more, look in your mail first")
+	eq(ah.button.enabled, false, "not offered again")
+	ah.m:auction(false) ah.m:mailbox(true)
+	eq(ah.ns.Tracker.Rows()[1].mail, 5, "the mailbox tells the truth")
+end)
+
+test("auction house: a silent auction house gives up", function()
+	local ah = atAuction(only({ FAP, 5 }), { [FAP] = { { 7, 50 } } }, function(m) m.ahSilent = true end)
+	ah.click(12)
+	eq(ah.status(FAP), "Get 5 more, no answer")
+	ah.says("None for sale. Check again")
+end)
+
+test("a bank toon buys for the raider, collects and sends", function()
+	local db = mainDB({ [FAP] = 2 }, only({ FAP, 5 }))
+	local m = Mock.new({ guid = "bank1", first = "Mule", surname = "One" })
+	m.market = { [FAP] = { { 7, 50 } } }
+	local ns = m:install(db)
+	m:auction(true)
+	for _ = 1, 3 do m:click(ns.UI.frame.send) m:run(3) end
+	eq(m.spent, 21)
+	local row = ns.Tracker.Rows()[1]
+	eq(row.post, 3) eq(row.need, 0) eq(row.send, 0)
+	m:auction(false) m:mailbox(true) m:takeAll()
+	ns.UI.Show()
+	send(m, ns)
+	eq(m.sentTo[1].items[FAP], 3)
+end)
+
+test("bought items that never show up in the mailbox stop counting after an hour", function()
+	local _, m, ns = mainDB({}, only({ FAP, 5 }))
+	ns.Tracker.Bought(FAP, 5)
+	m:mailbox(true)
+	eq(ns.Tracker.Rows()[1].mail, 5, "may still be on its way")
+	m:mailbox(false)
+	m.time = m.time + 4000
+	m:mailbox(true)
+	eq(ns.Tracker.Rows()[1].mail, 0)
+end)
+
 realPrint(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

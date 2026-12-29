@@ -1,5 +1,5 @@
 local _, ns = ...
-local Core, Tracker, Sender = ns.Core, ns.Tracker, ns.Sender
+local Core, Tracker, Sender, Buyer = ns.Core, ns.Tracker, ns.Sender, ns.Buyer
 
 -- The checklist window.
 local UI = {}
@@ -22,7 +22,20 @@ end
 local GREEN, BLUE, YELLOW, ORANGE, RED, GREY =
 	"|cff40d060", "|cff69b4ff", "|cffffd100", "|cffff9a3c", "|cffff5050", "|cff909090"
 
+-- At the auction house, for an item that has to be bought.
+local function buyText(row)
+	if skip[row.id] then return GREY .. "Not ticked, get " .. row.buy .. " more|r" end
+	local text, offer = RED .. "Get " .. row.buy .. " more|r", Buyer.Offer(row.id)
+	if Buyer.Unsure(row.id) then return text .. GREY .. ", look in your mail first|r" end
+	if not offer then return text end
+	if offer.problem then return text .. GREY .. ", " .. offer.problem .. "|r" end
+	local count, total = Core.Cost(offer.tiers, row.buy)
+	if count == 0 then return text .. GREY .. ", none for sale|r" end
+	return text .. (count < row.buy and GREY .. ", only " .. count .. " for|r " or ": ") .. GetMoneyString(total)
+end
+
 local function statusText(row)
+	if ns.auctionOpen and row.buy > 0 then return buyText(row) end
 	if row.short == 0 then
 		if row.held >= row.want then return GREEN .. "Ready|r" end
 		return BLUE .. row.mail .. " in the mail|r"
@@ -37,6 +50,11 @@ local function statusText(row)
 	end
 	if row.here > 0 and skip[row.id] then return GREY .. "Not ticked, " .. row.here .. " in bank|r" end
 	if row.here > 0 then return ORANGE .. "Take " .. row.here .. " out of this bank|r" end
+	if row.post > 0 then
+		local text = BLUE .. row.post .. " in this mailbox|r"
+		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
+		return text
+	end
 	local other = row.others[1]
 	if other then
 		-- Amount first, so the part that matters survives a very long name.
@@ -254,6 +272,8 @@ local function makeLine(parent, index)
 	line.check:SetPoint("LEFT", 0, 0)
 	line.check:SetScript("OnClick", function(self)
 		skip[line.row.id] = not self:GetChecked() or nil
+		local order = Buyer.Order()
+		if order and order.id == line.row.id then Buyer.Stop() end
 		ns.Changed()
 	end)
 
@@ -380,7 +400,8 @@ local function setRaider(on)
 	ns.Changed()
 end
 
--- What one click would move: "here" is bank to bags, "send" is bags to mail.
+-- What one click would move: "here" is bank to bags, "send" is bags to mail. "buy" is
+-- what the auction house step is about.
 local function movable(rows, what)
 	local out, items, unticked = {}, 0, false
 	for _, row in ipairs(rows) do
@@ -394,8 +415,63 @@ local function movable(rows, what)
 	return out, items, unticked
 end
 
+-- The auction house step: what the button says, whether it works, and what it does.
+local function buyStep(rows)
+	local state = Buyer.State()
+	if state == "checking" then
+		return ("Checking prices, %d of %d. Click to stop"):format(Buyer.Progress()), true, Buyer.Stop
+	elseif state == "quoting" then
+		return "Asking for the final price...", false
+	elseif state == "buying" then
+		return "Buying...", false
+	elseif state == "quoted" then
+		local order = Buyer.Order()
+		local what = ("%d %s for %s"):format(order.count, ns.ItemName(order.id), GetMoneyString(order.total))
+		if order.total > GetMoney() then return "Not enough gold: " .. what, false end
+		return "Confirm: buy " .. what, true, Buyer.Confirm
+	end
+
+	local ticked, _, unticked = movable(rows, "buy")
+	local wanted = {}
+	for _, row in ipairs(ticked) do -- one without an answer is not offered again this visit
+		if not Buyer.Unsure(row.id) then wanted[#wanted + 1] = row end
+	end
+	local unpriced, sum, best, dear = {}, 0, nil, nil
+	for _, row in ipairs(wanted) do
+		local offer = Buyer.Offer(row.id)
+		if not offer then
+			unpriced[#unpriced + 1] = row
+		else
+			local count, total = Core.Cost(offer.tiers, row.buy)
+			sum = sum + total
+			if count > 0 then
+				local choice = { id = row.id, count = count, total = total }
+				if total <= GetMoney() then best = best or choice else dear = dear or choice end
+			end
+		end
+	end
+	if #unpriced > 0 then
+		return ("Check prices for %d item%s"):format(#unpriced, #unpriced == 1 and "" or "s"), true,
+			function() Buyer.Check(unpriced) end
+	end
+	local next = best or dear
+	if next then
+		local text = ("%d %s for %s"):format(next.count, ns.ItemName(next.id), GetMoneyString(next.total))
+		if not best then return "Not enough gold: " .. text, false end
+		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count) end,
+			("Everything ticked costs about %s. Untick what you do not want."):format(GetMoneyString(sum))
+	end
+	if #wanted > 0 then return "None for sale. Check again", true, function() Buyer.Check(wanted) end end
+	return unticked and "Tick an item to buy it" or "Nothing to buy", false
+end
+
 local function onSend()
 	finishEdit()
+	if ns.auctionOpen then
+		local _, _, act = buyStep((Tracker.Rows()))
+		if act then act() end
+		return
+	end
 	if Sender.Running() then
 		Sender.Stop()
 		return
@@ -430,6 +506,7 @@ local function create()
 	frame:SetScript("OnMouseUp", dropItem)
 	frame:SetScript("OnHide", function()
 		finishEdit()
+		Buyer.Stop()
 		wipe(skip)
 	end)
 	table.insert(UISpecialFrames, "RaidNightPrepFrame") -- Escape closes it
@@ -444,6 +521,7 @@ local function create()
 	frame.who:SetScript("OnClick", function()
 		if Sender.Running() then return end
 		finishEdit()
+		Buyer.Stop()
 		Tracker.NextRaider()
 		ns.Changed()
 	end)
@@ -513,7 +591,7 @@ function UI.Refresh()
 		line.held:SetText(row.held)
 		if not line.want:HasFocus() then line.want:SetText(row.want) end
 		line.status:SetText(statusText(row))
-		line.check:SetShown(row.send > 0 or row.here > 0)
+		line.check:SetShown(row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0))
 		line.check:SetChecked(not skip[row.id])
 		if row.short == 0 then ready = ready + 1 end
 		line:Show()
@@ -534,7 +612,13 @@ function UI.Refresh()
 	end
 
 	local _, items, unticked = movable(rows, ns.bankOpen and "here" or "send")
-	if Sender.Running() then
+	local hint
+	if ns.auctionOpen and raider and ready < #rows then
+		local text, works, _, about = buyStep(rows)
+		frame.send:SetText(text)
+		frame.send:SetEnabled(works)
+		hint = Buyer.note ~= "" and Buyer.note or about
+	elseif Sender.Running() then
 		frame.send:SetText("Stop")
 		frame.send:SetEnabled(true)
 	elseif not raider or key == ns.meKey then
@@ -554,7 +638,7 @@ function UI.Refresh()
 		frame.send:SetText(("Send %d items to %s"):format(items, raider.name))
 		frame.send:SetEnabled(true)
 	end
-	frame.status:SetText(Sender.status ~= "" and Sender.status
+	frame.status:SetText(hint or Sender.status ~= "" and Sender.status
 		or "Add items with the box above, or drag them here. Click a number to change it.")
 end
 
@@ -570,10 +654,10 @@ function UI.Toggle()
 	if frame and frame:IsShown() then frame:Hide() else UI.Show() end
 end
 
--- At a mailbox or a bank: open by itself, but only when there is something to do there.
+-- At a mailbox, a bank or the auction house: open by itself, but only when there is something to do there.
 function UI.OnArrive(what)
 	local rows, key = Tracker.Rows()
-	if key and key ~= ns.meKey and select(2, movable(rows, what)) > 0 then
+	if key and (key ~= ns.meKey or what == "buy") and select(2, movable(rows, what)) > 0 then
 		UI.openedItself = not (frame and frame:IsShown())
 		UI.Show()
 	else

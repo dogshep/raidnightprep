@@ -1,5 +1,5 @@
 local addonName, ns = ...
-local Core, Tracker, Sender, UI = ns.Core, ns.Tracker, ns.Sender, ns.UI
+local Core, Tracker, Sender, Buyer, UI = ns.Core, ns.Tracker, ns.Sender, ns.Buyer, ns.UI
 
 function ns.Print(text)
 	print("|cff69b4ffRaid Night Prep:|r " .. text)
@@ -44,6 +44,7 @@ end
 
 function on.MAIL_SHOW()
 	ns.mailOpen = true
+	Tracker.MailOpened()
 	Tracker.Snapshot()
 	UI.OnArrive("send")
 end
@@ -65,10 +66,32 @@ on.MAIL_SEND_SUCCESS = Sender.OnEvent
 on.MAIL_SUCCESS = Sender.OnEvent
 on.MAIL_FAILED = Sender.OnEvent
 
+function on.AUCTION_HOUSE_SHOW()
+	Buyer.Opened()
+	Tracker.Snapshot()
+	UI.OnArrive("buy")
+end
+
+function on.AUCTION_HOUSE_CLOSED()
+	if not ns.auctionOpen then return end -- can fire twice
+	Buyer.Closed()
+	UI.OnLeave()
+end
+
+for _, event in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
+	"COMMODITY_SEARCH_RESULTS_RECEIVED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
+	"COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_SHOW_ERROR" }) do
+	on[event] = Buyer.OnEvent
+end
+
+function on.PLAYER_MONEY()
+	if ns.auctionOpen then ns.Changed() end
+end
+
 function on.ITEM_DATA_LOAD_RESULT() ns.Changed() end
 
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(_, event) on[event](event) end)
+events:SetScript("OnEvent", function(_, event, ...) on[event](event, ...) end)
 
 -- Commands ----------------------------------------------------------------------------
 
@@ -122,6 +145,8 @@ function commands.check()
 	line(SendMail and ClickSendMailItemButton and ClearSendMail and GetSendMailItem and SetSendMailShowing, "mail functions")
 	line(MenuUtil and MenuUtil.CreateContextMenu, "menu functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
+	line(C_AuctionHouse and C_AuctionHouse.SendSearchQuery and C_AuctionHouse.StartCommoditiesPurchase
+		and C_AuctionHouse.ConfirmCommoditiesPurchase and GetMoneyString, "auction house functions")
 	line(Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and Enum.BagIndex.CharacterBankTab_9, "bank tabs")
 	local spec = Tracker.SpecList()
 	print("  spec from your talents: " .. (spec or "not clear, so you pick the list yourself"))
@@ -169,7 +194,7 @@ function commands.stop() Sender.Stop() end
 function commands.clearmail()
 	local key = Tracker.Viewed()
 	if not key then return end
-	ns.db.chars[key].mail = {}
+	ns.db.chars[key].mail, ns.db.chars[key].waiting = {}, {}
 	ns.Print("Forgot letters on the way to " .. ns.db.chars[key].name .. ".")
 	ns.Changed()
 end

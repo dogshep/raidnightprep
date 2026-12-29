@@ -6,6 +6,7 @@ local Tracker = {}
 ns.Tracker = Tracker
 
 local SUBJECT = "Raid Night Prep #"
+local ARRIVAL = 3600
 local MAIL_LIFE = 31 * 24 * 3600 -- the game returns or deletes mail before this
 
 local function fullName()
@@ -119,13 +120,17 @@ function Tracker.Load()
 	ns.db = db
 
 	local key = UnitGUID("player")
-	local me = db.chars[key] or { bags = {}, bank = {}, mail = {}, use = {} }
+	local me = db.chars[key] or { bags = {}, bank = {}, mail = {}, waiting = {}, use = {} }
 	me.name, me.side, me.class = fullName(), side(), select(2, UnitClass("player"))
 	db.chars[key] = me
 	ns.meKey, ns.me = key, me
 
 	local cutoff = time() - MAIL_LIFE
 	for _, char in pairs(db.chars) do
+		char.waiting = char.waiting or {}
+		for id, waiting in pairs(char.waiting) do
+			if waiting.at < cutoff then char.waiting[id] = nil end
+		end
 		for i = #char.mail, 1, -1 do
 			if char.mail[i].sentAt < cutoff then table.remove(char.mail, i) end
 		end
@@ -210,24 +215,55 @@ local function dropLetter(char, tag)
 	end
 end
 
+-- Bought items come by mail. They count as on their way from the moment they are paid.
+function Tracker.Bought(id, count)
+	ns.me.waiting[id] = { count = Core.Waiting(ns.me, id) + count, at = time() }
+end
+
+local lastInbox -- itemID -> count at the previous look, since the mailbox was opened
+
+function Tracker.MailOpened() lastInbox = nil end
+
+-- Items in letters that are not from this add-on. What is gone since the last look was
+-- taken. What was bought but is not there yet gets an hour to arrive.
+local function scanLoose(inbox, complete)
+	local waiting, before = ns.me.waiting, lastInbox or {}
+	local ids = {}
+	for id in pairs(inbox) do ids[id] = true end
+	for id in pairs(waiting) do ids[id] = true end
+	for id in pairs(ids) do
+		local now = inbox[id] or 0
+		local taken = math.max(0, (before[id] or 0) - now)
+		local count = math.max(Core.Waiting(ns.me, id) - taken, now)
+		local at = waiting[id] and waiting[id].at or time()
+		if complete and time() - at > ARRIVAL then count = now end
+		waiting[id] = count > 0 and { count = count, at = at } or nil
+	end
+	lastInbox = inbox
+end
+
 -- Match the open inbox with the letters we know about.
 function Tracker.ScanInbox()
 	local shown, total = GetInboxNumItems()
-	local present = {}
+	local present, loose = {}, {}
 	for i = 1, shown do
-		local _, _, _, subject, _, _, _, _, _, returned = GetInboxHeaderInfo(i)
+		local _, _, _, subject, _, cod, _, _, _, returned = GetInboxHeaderInfo(i)
 		local tag = subject and tonumber(subject:match("^" .. SUBJECT .. "(%d+)$"))
+		local items = {}
 		if tag and returned then
 			for _, char in pairs(ns.db.chars) do dropLetter(char, tag) end
 		elseif tag then
-			local items = {}
+			present[tag] = items
+		end
+		if not tag or returned then items = loose end
+		if (cod or 0) == 0 then -- an item that still has to be paid for does not count
 			for a = 1, ATTACHMENTS_MAX_RECEIVE do
 				local _, id, _, count = GetInboxItem(i, a)
 				if id then items[id] = (items[id] or 0) + count end
 			end
-			present[tag] = items
 		end
 	end
+	scanLoose(loose, shown == total)
 	local mail = ns.me.mail
 	for i = #mail, 1, -1 do
 		local letter = mail[i]

@@ -75,8 +75,14 @@ function Core.Held(char, id)
 	return (char.bags[id] or 0) + (char.bank[id] or 0)
 end
 
+-- Bought, or sent by somebody else, and still in the character's mailbox.
+function Core.Waiting(char, id)
+	local waiting = char.waiting and char.waiting[id]
+	return waiting and waiting.count or 0
+end
+
 function Core.InMail(char, id)
-	local total = 0
+	local total = Core.Waiting(char, id)
 	for _, letter in ipairs(char.mail) do
 		total = total + (letter.items[id] or 0)
 	end
@@ -100,18 +106,20 @@ function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
 		row.mail = Core.InMail(raider, id)
 		row.short = math.max(0, row.want - row.held - row.mail)
 		row.soulbound = soulbound[id] or false
-		row.send, row.here, row.others, row.need = 0, 0, {}, row.short
+		row.send, row.here, row.post, row.others, row.need, row.buy = 0, 0, 0, {}, row.short, 0
 		if not row.soulbound then
 			if raiderKey ~= meKey then
 				-- A raider only gives away what is above its own target.
 				local spare = Core.Held(me, id) - (mine[id] and mine[id].want or 0)
 				row.send = math.max(0, math.min(row.short, sendable[id] or 0, spare))
 				row.here = math.max(0, math.min(me.bank[id] or 0, spare - row.send, row.short - row.send))
+				row.post = math.max(0, math.min(Core.Waiting(me, id), spare + Core.Waiting(me, id) - row.send - row.here,
+					row.short - row.send - row.here))
 			end
 			local elsewhere = 0
 			for key, char in pairs(db.chars) do
 				if key ~= raiderKey and key ~= meKey and char.side == raider.side and not char.raider then
-					local n = Core.Held(char, id)
+					local n = Core.Held(char, id) + Core.Waiting(char, id)
 					if n > 0 then
 						row.others[#row.others + 1] = { name = char.name, count = n }
 						elsewhere = elsewhere + n
@@ -122,10 +130,23 @@ function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
 				if a.count ~= b.count then return a.count > b.count end
 				return a.name < b.name
 			end)
-			row.need = math.max(0, row.short - row.send - row.here - elsewhere)
+			row.need = math.max(0, row.short - row.send - row.here - row.post - elsewhere)
+			row.buy = row.need
 		end
 	end
 	return rows
+end
+
+-- What `count` pieces cost, cheapest first. `tiers` is in price order: { price =, count = }.
+-- Returns how many of them there are, the total, and the price of the last one.
+function Core.Cost(tiers, count)
+	local got, total, last = 0, 0, nil
+	for _, tier in ipairs(tiers) do
+		local n = math.min(tier.count, count - got)
+		if n <= 0 then break end
+		got, total, last = got + n, total + n * tier.price, tier.price
+	end
+	return got, total, last
 end
 
 -- Choose stacks that add up to exactly `amount`. Prefers one exact stack, then
