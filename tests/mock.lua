@@ -164,7 +164,7 @@ function Mock:install(db)
 	}
 	G.geterrorhandler = function() return function(e) error(e, 0) end end
 	G.NUM_BAG_SLOTS = 4
-	G.Enum = { AuctionHouseSortOrder = { Price = 0 }, BagIndex = { CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 }, GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
+	G.Enum = { AuctionHouseSortOrder = { Price = 0, Buyout = 4 }, AuctionHouseError = { NotEnoughMoney = 0, BidOwn = 3, ItemNotFound = 4, DatabaseError = 10, ItemNotAvailable = 25 }, BagIndex = { CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 }, GameRule = { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 } }
 	G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	G.C_GameRules = { IsGameRuleActive = function() return false end }
 	G.UnitNameUnmodified = function() return m.first, m.surname end
@@ -291,6 +291,8 @@ function Mock:install(db)
 
 	-- Auction house. m.market: itemID -> { { price, count, mine }, ... }
 	m.market, m.searches, m.spent, m.asks = m.market or {}, 0, 0, 0
+	-- m.singles: itemID -> { { auctionID =, buyoutAmount =, quantity =, containsOwnerItem = }, ... }
+	m.singles, m.bids = m.singles or {}, 0
 	local function answer(event, ...)
 		local args = { ... }
 		m:after(m.lag, function() m:fire(event, unpack(args)) end)
@@ -307,13 +309,35 @@ function Mock:install(db)
 	G.GetMoneyString = function(n) return n .. "c" end
 	G.C_AuctionHouse = {
 		MakeItemKey = function(id) return { itemID = id } end,
-		GetItemKeyInfo = function(key) return { isCommodity = not (m.notCommodity and m.notCommodity[key.itemID]) } end,
+		GetItemKeyInfo = function(key) return { isCommodity = not m.singles[key.itemID] } end,
 		IsThrottledMessageSystemReady = function() return not m.throttled end,
 		SendSearchQuery = function(key)
 			m.searches = m.searches + 1
 			if m.ahSilent then return end
+			if m.singles[key.itemID] then answer("ITEM_SEARCH_RESULTS_UPDATED", key) return end
 			if not m.market[key.itemID] then answer("COMMODITY_SEARCH_RESULTS_RECEIVED") return end
 			answer("COMMODITY_SEARCH_RESULTS_UPDATED", key.itemID)
+		end,
+		SendSellSearchQuery = function(key) G.C_AuctionHouse.SendSearchQuery(key) end,
+		GetNumItemSearchResults = function(key) return #m.singles[key.itemID] end,
+		GetItemSearchResultInfo = function(key, i) return m.singles[key.itemID][i] end,
+		HasFullItemSearchResults = function() return true end,
+		PlaceBid = function(auction, price)
+			m.bids = m.bids + 1
+			m:after(m.lag, function()
+				for id, list in pairs(m.singles) do
+					for i, a in ipairs(list) do
+						if a.auctionID == auction and a.buyoutAmount == price then
+							table.remove(list, i)
+							m.money, m.spent = m.money - price, m.spent + price
+							table.insert(m.inbox, { subject = "Auction won", items = { [id] = 1 } })
+							if not m.ahMute then m:fire("AUCTION_HOUSE_PURCHASE_COMPLETED", auction) end
+							return
+						end
+					end
+				end
+				m:fire("AUCTION_HOUSE_SHOW_ERROR", 4)
+			end)
 		end,
 		GetNumCommoditySearchResults = function(id) return #(m.market[id] or {}) end,
 		HasFullCommoditySearchResults = function() return true end,

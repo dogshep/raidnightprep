@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- Items that are sold one auction at a time, such as Field Repair Bot 74A, can be bought too. Each one is confirmed on its own.
+
 ## 0.3.1
 - Fixed: an item that was removed while its purchase waited for a confirm could still be bought. Removing or unticking an item, changing its number or switching lists now cancels its purchase.
 

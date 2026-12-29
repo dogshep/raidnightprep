@@ -732,18 +732,94 @@ test("auction house: removing an item takes it out of the price check", function
 	ah.says("Buy 5 Major Mana Potion for 5c")
 end)
 
-test("auction house: few for sale, my own auctions, none for sale, not by the piece", function()
-	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }, { 13444, 5 }), {
+test("auction house: few for sale, my own auctions, none for sale", function()
+	local ah = atAuction(only({ MONGOOSE, 20 }, { FAP, 5 }), {
 		[MONGOOSE] = { { 10, 3, 3 }, { 12, 4 } },
-	}, function(m) m.notCommodity = { [13444] = true } end)
+	})
 	ah.click(8)
 	eq(ah.status(MONGOOSE), "Get 20 more, only 4 for 48c")
 	eq(ah.status(FAP), "Get 5 more, none for sale")
-	eq(ah.status(13444), "Get 5 more, not sold by the piece")
 	ah.click() ah.click()
 	eq(ah.m.spent, 48)
 	eq(ah.status(MONGOOSE), "Get 16 more")
 	ah.says("Check prices for 1 item")
+end)
+
+local BOT = 18232
+local function bots(...)
+	local list = {}
+	for i, price in ipairs({ ... }) do list[i] = { auctionID = 100 + i, buyoutAmount = price, quantity = 1 } end
+	return list
+end
+local function atBots(want, list, more)
+	return atAuction(only({ BOT, want }, more), more and { [more[1]] = { { 7, 50 } } } or {}, function(m) m.singles[BOT] = list end)
+end
+
+test("auction house: single auctions are bought one by one, cheapest first", function()
+	local list = bots(95, 93, 100)
+	table.insert(list, 1, { auctionID = 1, buyoutAmount = nil, quantity = 1 }) -- bids only
+	table.insert(list, 1, { auctionID = 2, buyoutAmount = 5, quantity = 1, containsOwnerItem = true })
+	local ah = atBots(2, list, { FAP, 5 })
+	ah.click()
+	eq(ah.status(BOT), "Get 2 more: 188c")
+	ah.says("Buy 2 Field Repair Bot 74A for 188c")
+	ah.click()
+	eq(ah.m.bids, 0, "looking costs nothing")
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 93c")
+	assert(ah.ns.UI.frame.status:GetText():find("one at a time, 2 to go"), ah.ns.UI.frame.status:GetText())
+	ah.click()
+	eq(ah.m.spent, 93)
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 95c", "the next one comes up by itself")
+	ah.click()
+	eq(ah.m.spent, 188) eq(ah.m.bids, 2)
+	eq(ah.status(BOT), "2 in the mail")
+	ah.says("Buy 5 Free Action Potion for 35c")
+end)
+
+test("auction house: a single auction that is gone, dearer, or the last one", function()
+	local ah = atBots(2, bots(93, 120))
+	ah.click()
+	table.remove(ah.m.singles[BOT], 1)
+	ah.click()
+	ah.says("Confirm: buy 1 Field Repair Bot 74A for 120c")
+	assert(ah.ns.UI.frame.status:GetText():find("went up from 93c"))
+	ah.m.singles[BOT] = {}
+	ah.click()
+	eq(ah.m.spent, 0)
+	ah.says("Check prices for 1 item", "sold to somebody else")
+	ah.m.singles[BOT] = bots(50)
+	ah.click() ah.click() ah.click()
+	eq(ah.m.spent, 50)
+	eq(ah.status(BOT), "Get 1 more, none for sale")
+end)
+
+test("auction house: changing a single item drops it, and waiting too long does", function()
+	for _, pause in ipairs({ 0.05, 3 }) do -- during the fresh look, and when it is up for confirming
+		local ah = atBots(2, bots(93, 95))
+		ah.click() ah.click(pause)
+		ah.m:click(ah.line(BOT).remove)
+		ah.m:run(2)
+		eq(ah.ns.Buyer.State(), nil)
+		ah.m:click(ah.button) ah.m:run(2)
+		eq(ah.m.bids, 0)
+	end
+	local ah = atBots(2, bots(93, 95))
+	ah.click() ah.click() ah.click()
+	ah.line(BOT).want:SetFocus() ah.line(BOT).want:SetText("1") ah.line(BOT).want:ClearFocus()
+	ah.click()
+	eq(ah.m.bids, 1, "one is enough now")
+	ah = atBots(1, bots(93))
+	ah.click() ah.click() ah.m:run(70)
+	ah.says("Buy 1 Field Repair Bot 74A for 93c") eq(ah.m.bids, 0)
+end)
+
+test("auction house: a single purchase without an answer is not repeated", function()
+	local ah = atBots(2, bots(93, 95))
+	ah.m.ahMute = true
+	ah.click() ah.click() ah.click(15)
+	eq(ah.m.bids, 1)
+	eq(ah.status(BOT), "Get 2 more, look in your mail first")
+	eq(ah.button.enabled, false)
 end)
 
 test("auction house: not enough gold", function()

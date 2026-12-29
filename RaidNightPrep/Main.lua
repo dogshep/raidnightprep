@@ -80,7 +80,8 @@ end
 
 for _, event in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
 	"COMMODITY_SEARCH_RESULTS_RECEIVED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
-	"COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_SHOW_ERROR" }) do
+	"COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_SHOW_ERROR",
+	"ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED", "AUCTION_HOUSE_PURCHASE_COMPLETED" }) do
 	on[event] = Buyer.OnEvent
 end
 
@@ -146,7 +147,7 @@ function commands.check()
 	line(MenuUtil and MenuUtil.CreateContextMenu, "menu functions")
 	line(C_Container.SplitContainerItem and C_Container.PickupContainerItem, "bag functions")
 	line(C_AuctionHouse and C_AuctionHouse.SendSearchQuery and C_AuctionHouse.StartCommoditiesPurchase
-		and C_AuctionHouse.ConfirmCommoditiesPurchase and GetMoneyString, "auction house functions")
+		and C_AuctionHouse.ConfirmCommoditiesPurchase and C_AuctionHouse.PlaceBid and GetMoneyString, "auction house functions")
 	line(Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and Enum.BagIndex.CharacterBankTab_9, "bank tabs")
 	local spec = Tracker.SpecList()
 	print("  spec from your talents: " .. (spec or "not clear, so you pick the list yourself"))

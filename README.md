@@ -21,6 +21,9 @@ Open the auction house on any character. If your main is still short of somethin
 2. Click **Buy**. The game answers with the final price.
 3. Click **Confirm** to pay. Then the next item is up.
 
+Most consumables are sold by the piece, so one Confirm buys all that is missing. Items such as Field Repair Bot 74A are
+sold one at a time, so each one gets its own Confirm.
+
 It buys exactly what is missing after counting your toons' bags, banks and mail. Bought items count as in the mail at once.
 Something you buy another way, such as with Auctionator, counts once you open the mailbox.
 
