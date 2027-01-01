@@ -80,23 +80,41 @@ local function rowTooltip(line)
 	GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
 	GameTooltip:SetItemByID(row.id)
 	local raider = ns.db.chars[Tracker.Viewed()]
+	local bags, bank = 0, 0
+	for _, id in ipairs(row.ids) do
+		bags, bank = bags + (raider.bags[id] or 0), bank + (raider.bank[id] or 0)
+	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddDoubleLine(raider.name .. ", bags", raider.bags[row.id] or 0, 1, 1, 1, 1, 1, 1)
-	GameTooltip:AddDoubleLine(raider.name .. ", bank", raider.bank[row.id] or 0, 1, 1, 1, 1, 1, 1)
+	if #row.ids > 1 then
+		local moves = {}
+		for _, part in ipairs(row.parts) do
+			local n = returning and part.back or part.send
+			if n > 0 then moves[part.id] = (returning and ", send back " or ", send ") .. n end
+			if not returning and part.here > 0 then moves[part.id] = (moves[part.id] or "") .. ", take out " .. part.here end
+		end
+		GameTooltip:AddLine("Any of these counts:", 1, 0.82, 0)
+		for _, id in ipairs(row.ids) do
+			GameTooltip:AddDoubleLine(ns.ItemName(id), "has " .. Core.Held(raider, id) .. (moves[id] or ""), 1, 1, 1, 1, 1, 1)
+		end
+		GameTooltip:AddLine(" ")
+	end
+	GameTooltip:AddDoubleLine(raider.name .. ", bags", bags, 1, 1, 1, 1, 1, 1)
+	GameTooltip:AddDoubleLine(raider.name .. ", bank", bank, 1, 1, 1, 1, 1, 1)
 	if row.mail > 0 then GameTooltip:AddDoubleLine("In the mail", row.mail, 1, 1, 1, 1, 1, 1) end
 	if Tracker.Viewed() ~= ns.meKey then
-		GameTooltip:AddDoubleLine("This character", Core.Held(ns.me, row.id), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("This character", Core.Sum(Core.Held, ns.me, row.ids), 1, 1, 1, 1, 1, 1)
 	end
 	for _, other in ipairs(row.others) do
 		GameTooltip:AddDoubleLine(other.name, other.count, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
 	end
 	if row.need > 0 then GameTooltip:AddDoubleLine("Still to get", row.need, 1, 0.3, 0.3, 1, 0.3, 0.3) end
+	GameTooltip:AddLine("Drag to move. Right-click for alternatives.", 0.6, 0.6, 0.6)
 	GameTooltip:Show()
 end
 
 -- Editing the lists ------------------------------------------------------------------
 
-local removed = {} -- itemID -> its number, so adding it again brings that back
+local removed = {} -- itemID -> the row it was, so adding it again brings that back
 
 -- The bottom line of the window. Moving items has the first say in it.
 local function say(text)
@@ -119,7 +137,9 @@ end
 
 local function lineFor(id)
 	for i, line in ipairs(lines) do
-		if line.row and line.row.id == id then return line, i end
+		for _, known in ipairs(line.row and line.row.ids or {}) do
+			if known == id then return line, i end
+		end
 	end
 end
 
@@ -140,7 +160,12 @@ local function addItem(id)
 		if lineFor(id) then
 			say(ns.ItemName(id) .. " is already here. Change its number.")
 		else
-			Tracker.SetWant(id, removed[id] or Tracker.UsualWant(id), use)
+			local old, ids = removed[id], { id }
+			Tracker.SetWant(id, old and old.want or Tracker.UsualWant(id), use)
+			for _, alt in ipairs(old and old.ids or {}) do
+				if alt ~= id and not lineFor(alt) then ids[#ids + 1] = alt end
+			end
+			if old then Tracker.Group(ids, old.want, use, old.pos) end
 			say(("Added %s to the %s. Type how many you want."):format(ns.ItemName(id), where))
 		end
 	end
@@ -158,10 +183,136 @@ end
 local function removeItem(row)
 	local use, where = inUse()
 	if not use then return end
-	removed[row.id] = row.want
-	Tracker.SetWant(row.id, 0, use)
-	say(("Removed %s from the %s. Add it again to undo."):format(ns.ItemName(row.id), where))
+	removed[row.id] = row
+	for _, id in ipairs(row.ids) do Tracker.SetWant(id, 0, use) end
+	local alts = #row.ids - 1
+	local what = ns.ItemName(row.id) .. (alts > 0 and (" and %d alternative%s"):format(alts, alts == 1 and "" or "s") or "")
+	say(("Removed %s from the %s. Add it again to undo."):format(what, where))
 	ns.Changed()
+end
+
+-- Moving rows and alternatives -------------------------------------------------------
+
+-- Put a row above the one that is at `place` now. One past the end makes it the last.
+local function moveRow(id, place)
+	local use, rows, from = inUse(), Tracker.Rows(), nil
+	for i, row in ipairs(rows) do if row.id == id then from = i end end
+	if not use or not from or place == from or place == from + 1 then return end
+	local row = table.remove(rows, from)
+	table.insert(rows, place > from and place - 1 or place, row)
+	Tracker.SetOrder(rows, use)
+	say("")
+end
+
+-- `row` becomes an alternative of `into`, with everything that already counted for it.
+local function joinRows(row, into)
+	local use = inUse()
+	if not use then return end
+	local rows, ids = Tracker.Rows(), {}
+	for _, id in ipairs(into.ids) do ids[#ids + 1] = id end
+	for _, id in ipairs(row.ids) do ids[#ids + 1] = id end
+	for i = #rows, 1, -1 do if rows[i].id == row.id then table.remove(rows, i) end end
+	Tracker.SetOrder(rows, use) -- the other rows stay where they are
+	local place
+	for i, other in ipairs(rows) do if other.id == into.id then place = i end end
+	Tracker.Group(ids, into.want, use, place)
+	say(("%s now counts as %s too."):format(ns.ItemName(row.id), ns.ItemName(into.id)))
+	ns.Changed()
+end
+
+local function splitRow(row, id)
+	local use = inUse()
+	if not use then return end
+	Tracker.Ungroup(id, use)
+	say(ns.ItemName(id) .. " has its own row again.")
+	ns.Changed()
+end
+
+-- Name a row after another of its items. That is the one the auction house step buys.
+local function nameRow(row, id)
+	local use = inUse()
+	if not use then return end
+	local ids = { id }
+	for _, other in ipairs(row.ids) do if other ~= id then ids[#ids + 1] = other end end
+	Tracker.Group(ids, row.want, use)
+	say("")
+	ns.Changed()
+end
+
+-- The menu under a right click on a row.
+local function rowMenu(row)
+	return function(_, root)
+		if #row.ids > 1 then
+			root:CreateTitle("Buy this one")
+			for _, id in ipairs(row.ids) do
+				root:CreateRadio(ns.ItemName(id), function(i) return i == row.id end, function(i) nameRow(row, i) end, id)
+			end
+			local split = root:CreateButton("Give its own row")
+			for _, id in ipairs(row.ids) do
+				split:CreateButton(ns.ItemName(id), function() splitRow(row, id) end)
+			end
+		else
+			root:CreateTitle(ns.ItemName(row.id))
+		end
+		local join = root:CreateButton("Is an alternative to")
+		join:SetScrollMode(400)
+		for _, other in ipairs(Tracker.Rows()) do
+			if other.id ~= row.id then
+				join:CreateButton(ns.ItemName(other.id), function() joinRows(row, other) end)
+			end
+		end
+	end
+end
+
+-- Which place the mouse is at: 1 is above the first row.
+local function placeUnderMouse()
+	local _, y = GetCursorPosition()
+	local down = frame.content:GetTop() - y / frame.content:GetEffectiveScale()
+	return math.max(1, math.min(#Tracker.Rows() + 1, math.floor(down / ROW + 0.5) + 1))
+end
+
+local function endDrag(drop)
+	local marker = frame.marker
+	local id = marker.id
+	if not id then return end
+	marker.id = nil
+	marker:Hide()
+	if drop and frame.scroll:IsMouseOver(ROW, -ROW) then moveRow(id, placeUnderMouse()) end
+	ns.Changed()
+end
+
+local function startDrag(line)
+	if GetCursorInfo() then return end -- an item on its way to the list
+	finishEdit()
+	if not line.row then return end
+	frame.marker.id = line.row.id
+	frame.marker:Show()
+	GameTooltip:Hide()
+	ns.Changed()
+end
+
+-- The line that shows where a dragged row will land.
+local function makeMarker()
+	local marker = CreateFrame("Frame", nil, frame.content)
+	marker:SetSize(WIDTH - 54, 2)
+	marker:SetFrameStrata("DIALOG")
+	local color = marker:CreateTexture(nil, "OVERLAY")
+	color:SetAllPoints()
+	color:SetColorTexture(1, 0.82, 0, 1)
+	marker:SetScript("OnUpdate", function(self, elapsed)
+		-- Near the edge of the window the list scrolls along.
+		local scroll, _, y = frame.scroll, GetCursorPosition()
+		y = y / scroll:GetEffectiveScale()
+		local way = y > scroll:GetTop() - ROW / 2 and -1 or y < scroll:GetBottom() + ROW / 2 and 1 or 0
+		if way ~= 0 then
+			local most = math.max(0, #Tracker.Rows() * ROW - scroll:GetHeight())
+			scroll:SetVerticalScroll(math.max(0, math.min(most, scroll:GetVerticalScroll() + way * 10 * ROW * elapsed)))
+		end
+		self:ClearAllPoints()
+		self:SetPoint("TOPLEFT", 0, 1 - (placeUnderMouse() - 1) * ROW)
+	end)
+	marker:Hide()
+	frame.marker = marker
 end
 
 -- Add whatever item is on the cursor to the lists in use.
@@ -273,7 +424,14 @@ local function makeLine(parent, index)
 	line:SetScript("OnEnter", rowTooltip)
 	line:SetScript("OnLeave", GameTooltip_Hide)
 	line:SetScript("OnReceiveDrag", dropItem)
-	line:SetScript("OnMouseUp", dropItem)
+	line:SetScript("OnMouseUp", function(self, button)
+		if button ~= "RightButton" or GetCursorInfo() then return dropItem() end
+		finishEdit()
+		if self.row then MenuUtil.CreateContextMenu(self, rowMenu(self.row)) end
+	end)
+	line:RegisterForDrag("LeftButton")
+	line:SetScript("OnDragStart", startDrag)
+	line:SetScript("OnDragStop", function() endDrag(true) end)
 
 	line.check = CreateFrame("CheckButton", nil, line, "UICheckButtonTemplate")
 	line.check:SetSize(20, 20)
@@ -292,6 +450,11 @@ local function makeLine(parent, index)
 	line.name:SetWidth(160)
 	line.name:SetJustifyH("LEFT")
 	line.name:SetWordWrap(false)
+
+	line.more = line:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall") -- number of alternatives
+	line.more:SetPoint("LEFT", 186, 0)
+	line.more:SetWidth(22)
+	line.more:SetJustifyH("LEFT")
 
 	line.held = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	line.held:SetPoint("LEFT", 208, 0)
@@ -319,7 +482,7 @@ local function makeLine(parent, index)
 		if row and key and want == 0 then
 			removeItem(row)
 		elseif row and key and want and want ~= row.want then
-			Tracker.SetWant(row.id, want, ns.db.chars[key].use, true)
+			for _, id in ipairs(row.ids) do Tracker.SetWant(id, want, ns.db.chars[key].use, true) end
 			say("")
 			ns.Changed()
 		elseif line.row then
@@ -455,6 +618,17 @@ local function movable(rows, what)
 	return out, items, unticked
 end
 
+-- The items behind those rows: { { id =, [as] = } }. A row can hold several.
+local function itemsOf(rows, what, as)
+	local out = {}
+	for _, row in ipairs(rows) do
+		for _, part in ipairs(row.parts) do
+			if part[what] > 0 then out[#out + 1] = { id = part.id, [as] = part[what] } end
+		end
+	end
+	return out
+end
+
 -- A purchase only stands as long as the checklist asks for it.
 local function reviewPurchase(rows)
 	local wanted = {}
@@ -536,8 +710,7 @@ local function onSend()
 			ns.Changed()
 			return
 		end
-		local back, to = {}, Tracker.BankToon()
-		for i, row in ipairs((movable(rows, "back"))) do back[i] = { id = row.id, send = row.back } end
+		local back, to = itemsOf((movable(rows, "back")), "back", "send"), Tracker.BankToon()
 		if to and #back > 0 and GetTime() - returning > 0.5 then
 			setReturning(false)
 			Sender.Start(to, back)
@@ -545,9 +718,9 @@ local function onSend()
 		return
 	end
 	if ns.bankOpen then
-		Sender.Withdraw((movable(rows, "here")))
+		Sender.Withdraw(itemsOf((movable(rows, "here")), "here", "here"))
 	else
-		Sender.Start(key, (movable(rows, "send")))
+		Sender.Start(key, itemsOf((movable(rows, "send")), "send", "send"))
 	end
 end
 
@@ -571,6 +744,7 @@ local function create()
 	frame:SetScript("OnReceiveDrag", dropItem)
 	frame:SetScript("OnMouseUp", dropItem)
 	frame:SetScript("OnHide", function()
+		endDrag(false)
 		finishEdit()
 		Buyer.Stop()
 		setReturning(false)
@@ -615,6 +789,7 @@ local function create()
 	frame.content = CreateFrame("Frame", nil, frame.scroll)
 	frame.content:SetSize(WIDTH - 50, 1)
 	frame.scroll:SetScrollChild(frame.content)
+	makeMarker()
 
 	frame.empty = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 	frame.empty:SetPoint("CENTER", 0, 10)
@@ -665,6 +840,9 @@ function UI.Refresh()
 		line.row = row
 		line.icon:SetTexture(C_Item.GetItemIconByID(row.id))
 		line.name:SetText(ns.ItemName(row.id))
+		line.name:SetWidth(#row.ids > 1 and 136 or 160)
+		line.more:SetText(#row.ids > 1 and "+" .. #row.ids - 1 or "")
+		line:SetAlpha(frame.marker.id == row.id and 0.4 or 1)
 		line.held:SetText(row.held)
 		if not line.want:HasFocus() then line.want:SetText(row.want) end
 		line.status:SetText(statusText(row))
@@ -733,7 +911,7 @@ function UI.Refresh()
 		frame.send:SetEnabled(true)
 	end
 	frame.status:SetText(hint or Sender.status ~= "" and Sender.status
-		or "Add items with the box above, or drag them here. Click a number to change it.")
+		or "Click a number to change it. Drag a row to move it. Right-click a row for alternatives.")
 end
 
 function UI.Show()

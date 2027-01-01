@@ -118,7 +118,7 @@ function commands.status()
 		local char, ready = ns.db.chars[key], 0
 		local rows = Core.Targets(ns.db.lists, char.use, Tracker.ListNames())
 		for _, row in ipairs(rows) do
-			if Core.Held(char, row.id) + Core.InMail(char, row.id) >= row.want then ready = ready + 1 end
+			if Core.Sum(Core.Held, char, row.ids) + Core.Sum(Core.InMail, char, row.ids) >= row.want then ready = ready + 1 end
 		end
 		ns.Print(("%s: %d of %d ready, %d letters on the way."):format(char.name, ready, #rows, #char.mail))
 	end

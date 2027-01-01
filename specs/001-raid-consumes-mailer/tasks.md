@@ -62,6 +62,7 @@ description: "Task list for the raid consumables mailer"
 - [x] T025 Starter list per spec and the list menu; CurseForge texts, logo and `CHANGELOG.md`
 - [x] T026 Starter list from talents in `RaidNightPrep/Core.lua` and `RaidNightPrep/Tracker.lua`
 - [x] T027 Auction house step in `RaidNightPrep/Buyer.lua`, purchases in the mail in `RaidNightPrep/Tracker.lua`
+- [x] T028 Row order and alternatives in `RaidNightPrep/Core.lua`, `RaidNightPrep/Tracker.lua` and `RaidNightPrep/UI.lua`
 - [ ] T018 In-game checklist in `quickstart.md` (Shep)
 
 ## Dependencies

@@ -1019,5 +1019,168 @@ test("bought items that never show up in the mailbox stop counting after an hour
 	eq(ns.Tracker.Rows()[1].mail, 0)
 end)
 
+-- Firewater and its stand-ins, as asked for by a player.
+local FIREWATER, DISTILLED, MIGHT = 12820, 246948, 12460
+
+local function grouped(want, ...)
+	return { DPS = { { id = FIREWATER, want = want, alts = { MIGHT, DISTILLED } }, ... }, Tank = {} }
+end
+
+test("alternatives: the main's count is shared, and the send mixes what there is", function()
+	local db = mainDB({ [MIGHT] = 3 }, grouped(10))
+	local m, ns = banker(db, function(m) m:put(0, 1, DISTILLED, 20) m:put(0, 2, FIREWATER, 4) end)
+	local row = ns.Tracker.Rows()[1]
+	eq(#ns.Tracker.Rows(), 1) eq(row.held, 3) eq(row.short, 7)
+	eq(ns.UI.frame.send:GetText(), "Send 7 items to Shep Dog")
+	send(m, ns)
+	eq(m.sentTo[1].items[FIREWATER], 4) eq(m.sentTo[1].items[DISTILLED], 3)
+	eq(ns.Tracker.Rows()[1].short, 0, "the mail counts")
+end)
+
+test("alternatives: bags go before the bank, and the bank moves the right item", function()
+	local db = mainDB({}, grouped(10))
+	local m = Mock.new({ guid = "bank1", first = "Mule", surname = "One", size = { [0] = 16, 16, 16, 16, 16, 0, 98 } })
+	m:put(0, 1, MIGHT, 6) m:put(6, 1, FIREWATER, 20)
+	local ns = m:install(db)
+	m:atBanker(true)
+	eq(ns.UI.frame.send:GetText(), "Take 4 items out of the bank")
+	send(m, ns)
+	eq(m:total(FIREWATER), 4) eq(m:total(MIGHT), 6)
+end)
+
+test("alternatives: a raider keeps its own shared target, once", function()
+	local db = mainDB({}, grouped(10))
+	local m, ns = banker(db, function(m) m:put(0, 1, MIGHT, 8) m:put(0, 2, FIREWATER, 8) end, { guid = "alt", first = "Alt" })
+	ns.me.raider, ns.me.use = true, { DPS = true }
+	ns.Tracker.NextRaider()
+	eq(ns.Tracker.Rows()[1].send, 6)
+	db.lists.Tank = { { id = MIGHT, want = 10 }, { id = FIREWATER, want = 10 } } -- the main has two rows, the alt one
+	db.chars.main.use = { Tank = true }
+	local rows = ns.Tracker.Rows()
+	eq(rows[1].send + rows[2].send, 6, "never more than it can spare")
+end)
+
+test("alternatives: other toons' stock counts, and only the named item is bought", function()
+	local db = mainDB({}, grouped(10))
+	banker(db, function(m) m:put(0, 1, MIGHT, 4) end)
+	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
+	m.market = { [FIREWATER] = { { 7, 50 } }, [MIGHT] = { { 1, 50 } } }
+	local ns = m:install(db)
+	m:auction(true)
+	for _ = 1, 3 do m:click(ns.UI.frame.send) m:run(3) end
+	eq(m.spent, 42, "6 Firewater")
+	eq(ns.Tracker.Rows()[1].need, 0)
+end)
+
+test("alternatives: leftovers of every kind go back", function()
+	local db = mainDB({}, grouped(10))
+	banker(db, function() end)
+	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
+	m:put(0, 1, MIGHT, 2) m:put(0, 2, FIREWATER, 3)
+	local ns = m:install(db)
+	m:mailbox(true)
+	ns.UI.SendBack()
+	m:run(1)
+	send(m, ns)
+	eq(m.sentTo[1].items[MIGHT], 2) eq(m.sentTo[1].items[FIREWATER], 3)
+end)
+
+local function rightClick(ui, id)
+	local line = ui.line(id)
+	line.scripts.OnMouseUp(line, "RightButton")
+	return ui.m.menu
+end
+
+test("alternatives: made, renamed, removed, brought back and split in the window", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { MIGHT, 10 }, { FAP, 5 }, { FIREWATER, 12 }))
+	rightClick(ui, MIGHT):find("Is an alternative to"):find("Winterfall Firewater").click()
+	local rows = ui.ns.Tracker.Rows()
+	eq(#rows, 3) eq(rows[3].id, FIREWATER) eq(rows[3].want, 12) eq(#rows[3].ids, 2)
+	eq(ui.line(FIREWATER).more:GetText(), "+1")
+	ui.type("juju might") ui.enter(ui.f.add)
+	assert(ui.f.status:GetText():find("already here"), ui.f.status:GetText())
+
+	rightClick(ui, FIREWATER):find("Juju Might").click()
+	rows = ui.ns.Tracker.Rows()
+	eq(rows[3].id, MIGHT) eq(rows[3].want, 12)
+	local want = ui.line(MIGHT).want
+	want:SetFocus() want:SetText("9") ui.enter(want)
+	eq(ui.ns.Tracker.Rows()[3].want, 9)
+
+	ui.m:click(ui.line(MIGHT).remove)
+	eq(#ui.ns.Tracker.Rows(), 2, "the whole row goes")
+	assert(ui.f.status:GetText():find("Juju Might and 1 alternative from"), ui.f.status:GetText())
+	ui.type("juju might") ui.enter(ui.f.add)
+	rows = ui.ns.Tracker.Rows()
+	eq(#rows, 3) eq(#rows[3].ids, 2) eq(rows[3].want, 9)
+
+	rightClick(ui, MIGHT):find("Give its own row"):find("Juju Might").click()
+	rows = ui.ns.Tracker.Rows()
+	eq(#rows, 4) eq(rows[3].id, FIREWATER) eq(rows[4].id, MIGHT) eq(#rows[3].ids, 1) eq(rows[4].want, 9)
+end)
+
+test("alternatives: two lists that share an item make one row, and edits reach both", function()
+	local _, m, ns = mainDB({}, { DPS = { { id = FIREWATER, want = 5 }, { id = FAP, want = 5 }, { id = MIGHT, want = 8 } },
+		Tank = { { id = MIGHT, want = 9, alts = { FIREWATER } } } })
+	ns.me.use = { DPS = true, Tank = true }
+	local rows = ns.Tracker.Rows()
+	eq(#rows, 2) eq(rows[1].want, 9) eq(#rows[1].ids, 2) eq(rows[2].id, FAP)
+	ns.Tracker.Ungroup(MIGHT, ns.me.use)
+	eq(#ns.Tracker.Rows(), 3, "split on every list")
+	ns.Tracker.Group({ MIGHT, FIREWATER }, 4, ns.me.use)
+	rows = ns.Tracker.Rows()
+	eq(#rows, 2) eq(rows[1].id, MIGHT) eq(rows[1].want, 4)
+end)
+
+-- Drag a row to the gap above place `to`.
+local function drag(ui, id, to)
+	local line = ui.line(id)
+	line.scripts.OnDragStart(line)
+	ui.m.mouseY = (1000 - (to - 1) * 22) * 2
+	Mock.over = { [ui.f.scroll] = true }
+	ui.f.marker.scripts.OnUpdate(ui.f.marker, 0.05)
+	line.scripts.OnDragStop(line)
+	Mock.over = nil
+end
+
+test("rows can be dragged into another order, which is kept", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FAP, 5 }, { MIGHT, 10 }))
+	local function order()
+		local names = {}
+		for i, row in ipairs(ui.ns.Tracker.Rows()) do names[i] = row.id end
+		return table.concat(names, " ")
+	end
+	drag(ui, MIGHT, 1) eq(order(), MIGHT .. " " .. MONGOOSE .. " " .. FAP, "up")
+	drag(ui, MIGHT, 3) eq(order(), MONGOOSE .. " " .. MIGHT .. " " .. FAP, "down")
+	drag(ui, MIGHT, 4) eq(order(), MONGOOSE .. " " .. FAP .. " " .. MIGHT, "last")
+	ui.type("firewater wint") ui.enter(ui.f.add)
+	eq(order(), MONGOOSE .. " " .. FAP .. " " .. MIGHT .. " " .. FIREWATER, "a new item comes last")
+	ui.m:click(ui.line(FAP).remove) ui.type("free action") ui.enter(ui.f.add)
+	eq(order(), MONGOOSE .. " " .. FAP .. " " .. MIGHT .. " " .. FIREWATER, "undo puts it back in place")
+	local line = ui.line(FAP)
+	line.scripts.OnDragStart(line) ui.m.mouseY = 2000 line.scripts.OnDragStop(line)
+	eq(order(), MONGOOSE .. " " .. FAP .. " " .. MIGHT .. " " .. FIREWATER, "dropped outside the window")
+end)
+
+test("rows of two lists can be mixed", function()
+	local ui = editing({ DPS = { { id = MONGOOSE, want = 1 }, { id = FAP, want = 1 } },
+		Tank = { { id = MIGHT, want = 1 }, { id = FAP, want = 2 } } }, { DPS = true, Tank = true })
+	drag(ui, MIGHT, 1)
+	local rows = ui.ns.Tracker.Rows()
+	eq(rows[1].id, MIGHT) eq(rows[2].id, MONGOOSE) eq(rows[3].id, FAP)
+	eq(#ui.db.lists.Tank, 2, "nothing moved between lists") eq(rows[3].want, 2)
+end)
+
+test("a starter list that was only reordered is the player's own, and Oil of Immolation is found", function()
+	local ui = editing(nil)
+	ui.ns.db.lists = { ["Fury Warrior"] = ui.ns.Tracker.Starter("Fury Warrior") }
+	ui.ns.me.use = { ["Fury Warrior"] = true }
+	ui.ns.Changed()
+	eq(ui.ns.Tracker.IsOwnList("Fury Warrior"), false)
+	drag(ui, ui.ns.Tracker.Rows()[3].id, 1)
+	eq(ui.ns.Tracker.IsOwnList("Fury Warrior"), true)
+	ui.type("immolation") eq(ui.f.matches.buttons[1].id, 8956)
+end)
+
 realPrint(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

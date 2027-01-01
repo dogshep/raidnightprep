@@ -170,6 +170,7 @@ ns.NAMES = {
 	[6052] = "Nature Protection Potion",
 	[11952] = "Night Dragon's Breath",
 	[13931] = "Nightfin Soup",
+	[8956] = "Oil of Immolation",
 	[286152] = "Plated Armorfish",
 	[13932] = "Poached Sunscale Salmon",
 	[250955] = "Potion of Beast Slaying",

@@ -24,7 +24,8 @@
 | `mail` | array of Letter | letters on the way to this character |
 | `updated` | time | |
 
-**ListItem**: `id` (itemID), `want` (integer, 1 to 9999)
+**ListItem**: `id` (itemID), `want` (integer, 1 to 9999), `alts` (array of itemID or nil: other items that count towards the
+same number), `pos` (integer or nil: place in the window, set once a row was moved; entries without one come last)
 
 **Letter**: `tag`, `items` (map itemID to count), `sentAt`, `seen`
 

@@ -38,6 +38,10 @@ local function widget()
 		end,
 		IsMouseOver = function(s) return Mock.over ~= nil and Mock.over[s] or false end,
 		GetHeight = function() return 300 end,
+		GetTop = function() return 1000 end,
+		GetBottom = function() return 700 end,
+		GetVerticalScroll = function() return 0 end,
+		GetEffectiveScale = function() return 2 end,
 		GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
 	}
 	return setmetatable(w, { __index = function(_, k)
@@ -58,6 +62,8 @@ function menu()
 	function root:CreateCheckbox(text, isSelected, setSelected, data)
 		table.insert(self.items, { text = text, on = function() return isSelected(data) end, click = function() setSelected(data) end })
 	end
+	root.CreateRadio = root.CreateCheckbox
+	function root:SetScrollMode() end
 	function root:CreateButton(text, click)
 		local sub = menu()
 		sub.click = click
@@ -200,6 +206,7 @@ function Mock:install(db)
 	local function unlock() if cursor and cursor.from then cursor.from.locked = nil end cursor = nil end
 	G.ClearCursor = unlock
 	G.CursorHasItem = function() return cursor ~= nil end
+	G.GetCursorPosition = function() return 0, m.mouseY or 0 end
 	G.GetCursorInfo = function() if m.drag then return "item", m.drag end end
 	G.C_Container = {
 		GetContainerNumSlots = function(bag) return m.size[bag] or 0 end,

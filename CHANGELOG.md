@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- Drag a row to change the order of your list.
+- Alternatives: right-click an item and pick "Is an alternative to" when any of several items will do, such as Winterfall Firewater, Distilled Firewater and Juju Might. They share one row and one number.
+- Oil of Immolation shows up when you search for it.
+
 ## 0.4.1
 - Delete a list: click the list button, then "Delete a list".
 - Picking a starter list no longer puts it under "Your lists". It moves there once you change it.

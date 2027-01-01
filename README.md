@@ -39,6 +39,10 @@ The checklist works anywhere with `/rnp`: it shows which toon has what, and what
   need to own it. An item ID works too, and so does dragging an item onto the window.
 - **Change**: click a number and type.
 - **Remove**: click the x at the end of the row.
+- **Reorder**: drag a row up or down.
+- **Alternatives**: when any of several items will do, such as Winterfall Firewater, Distilled Firewater or Juju Might, add
+  them all, right-click one and pick **Is an alternative to**. They become one row with one number, and everything you hold of
+  any of them counts. The auction house step buys the one the row is named after; right-click to pick another or to split them.
 - **Delete a whole list**: click the list button, then **Delete a list**. It is gone for all your raiders.
 
 Changes go to the lists you picked for that raider. A starter list moves to "Your lists" once you change it, and updates never change it.
