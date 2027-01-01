@@ -12,6 +12,34 @@ local frame
 local lines = {}
 local returning = false -- since when the player is choosing what goes back to the bank toon
 local skip = {} -- itemID -> true when unticked, until the window closes
+ns.skip = skip
+
+local kindOf = {} -- itemID -> its entry in ns.KINDS
+for _, kind in ipairs(ns.KINDS) do
+	for _, id in ipairs(kind) do kindOf[id] = kind end
+end
+
+-- What a section of alternatives is called: what its items do, if that is the same.
+local function sectionName(row)
+	local kind = kindOf[row.id]
+	for _, id in ipairs(row.ids) do
+		if kindOf[id] ~= kind then return "Any of these" end
+	end
+	return kind and kind.name or "Any of these"
+end
+
+local function rowName(row)
+	return #row.ids > 1 and sectionName(row) or ns.ItemName(row.id)
+end
+
+-- Alternatives are ticked one by one. The row is off when none is left.
+local function isOff(row)
+	if #row.ids == 1 then return skip[row.id] or false end
+	for _, part in ipairs(row.parts) do
+		if not part.soulbound and not skip[part.id] then return false end
+	end
+	return true
+end
 
 function ns.ItemName(id)
 	local name = C_Item.GetItemNameByID(id)
@@ -22,23 +50,81 @@ end
 local GREEN, BLUE, YELLOW, ORANGE, RED, GREY =
 	"|cff40d060", "|cff69b4ff", "|cffffd100", "|cffff9a3c", "|cffff5050", "|cff909090"
 
--- At the auction house, for an item that has to be bought.
+-- What the auction house step may buy for a row: itemIDs.
+local function buyable(row)
+	local ids = {}
+	for _, part in ipairs(row.parts) do
+		if not part.soulbound and (#row.ids == 1 or not skip[part.id]) then ids[#ids + 1] = part.id end
+	end
+	return ids
+end
+
+-- A purchase for this row got no answer. It may have worked, so nothing more is bought for it.
+local function rowUnsure(row)
+	for _, id in ipairs(row.ids) do if Buyer.Unsure(id) then return true end end
+	return false
+end
+
+-- The cheapest way to buy what a row needs, as far as prices are known.
+local function cheapest(row)
+	local offers = {}
+	for _, id in ipairs(buyable(row)) do
+		local offer = Buyer.Offer(id)
+		if offer then offers[#offers + 1] = { id = id, tiers = offer.tiers } end
+	end
+	return Core.Cheapest(offers, row.buy), offers
+end
+
+-- At the auction house, for a row that has to be bought.
 local function buyText(row)
-	if skip[row.id] then return GREY .. "Not ticked, get " .. row.buy .. " more|r" end
-	local text, offer = RED .. "Get " .. row.buy .. " more|r", Buyer.Offer(row.id)
-	if Buyer.Unsure(row.id) then return text .. GREY .. ", look in your mail first|r" end
-	if not offer then return text end
-	if offer.problem then return text .. GREY .. ", " .. offer.problem .. "|r" end
-	local count, total = Core.Cost(offer.tiers, row.buy)
+	if isOff(row) then return GREY .. "Not ticked, get " .. row.buy .. " more|r" end
+	local text = RED .. "Get " .. row.buy .. " more|r"
+	if rowUnsure(row) then return text .. GREY .. ", look in your mail first|r" end
+	local picks, offers = cheapest(row)
+	if #offers < #buyable(row) then return text end
+	local problem = #row.ids == 1 and Buyer.Offer(row.id).problem
+	if problem then return text .. GREY .. ", " .. problem .. "|r" end
+	local count, total = 0, 0
+	for _, pick in ipairs(picks) do count, total = count + pick.count, total + pick.total end
 	if count == 0 then return text .. GREY .. ", none for sale|r" end
 	return text .. (count < row.buy and GREY .. ", only " .. count .. " for|r " or ": ") .. GetMoneyString(total)
 end
 
 local function backText(row)
 	if row.back == 0 then
+		if row.kept > 0 then return GREY .. "Not ticked, keep " .. row.kept .. "|r" end
 		return GREY .. (row.soulbound and "Soulbound, stays here" or "Nothing to send back") .. "|r"
 	end
 	return skip[row.id] and GREY .. "Not ticked, keep " .. row.back .. "|r" or YELLOW .. "Send back " .. row.back .. "|r"
+end
+
+-- For one alternative in a section: where it is, or what happens with it.
+local function partText(row, part)
+	if returning then
+		if part.kept > 0 then return GREY .. "Not ticked, keep " .. part.kept .. "|r" end
+		return part.back > 0 and YELLOW .. "Send back " .. part.back .. "|r" or ""
+	end
+	if part.soulbound then return GREY .. "Soulbound, can't be mailed|r" end
+	if ns.auctionOpen and row.buy > 0 then
+		if skip[part.id] then return GREY .. "Not ticked|r" end
+		local offer = Buyer.Offer(part.id)
+		if Buyer.Unsure(part.id) then return GREY .. "Look in your mail first|r" end
+		if not offer then return "" end
+		if offer.problem then return GREY .. offer.problem .. "|r" end
+		if not offer.tiers[1] then return GREY .. "None for sale|r" end
+		for _, pick in ipairs((cheapest(row))) do
+			if pick.id == part.id then return YELLOW .. "Buy " .. pick.count .. "|r: " .. GetMoneyString(pick.total) end
+		end
+		return GREY .. "From|r " .. GetMoneyString(offer.tiers[1].price) .. GREY .. " each|r"
+	end
+	if part.kept > 0 then return GREY .. "Not ticked, has " .. part.kept .. "|r" end
+	local texts = {}
+	if part.send > 0 then texts[1] = YELLOW .. "Send " .. part.send .. "|r" end
+	if part.here > 0 then texts[#texts + 1] = ORANGE .. part.here .. " in this bank|r" end
+	if part.mail > 0 then texts[#texts + 1] = BLUE .. part.mail .. " in the mail|r" end
+	local other = part.others[1]
+	if other and #texts == 0 then texts[1] = ORANGE .. other.count .. " on " .. other.name .. "|r" end
+	return table.concat(texts, ", ")
 end
 
 local function statusText(row)
@@ -58,6 +144,7 @@ local function statusText(row)
 	end
 	if row.here > 0 and skip[row.id] then return GREY .. "Not ticked, " .. row.here .. " in bank|r" end
 	if row.here > 0 then return ORANGE .. "Take " .. row.here .. " out of this bank|r" end
+	if row.kept > 0 then return GREY .. "Not ticked, has " .. row.kept .. "|r" end
 	if row.post > 0 then
 		local text = BLUE .. row.post .. " in this mailbox|r"
 		if row.need > 0 then text = text .. RED .. ", get " .. row.need .. " more|r" end
@@ -75,39 +162,33 @@ local function statusText(row)
 end
 
 local function rowTooltip(line)
-	local row = line.row
+	local row, part = line.row, line.part
 	if not row then return end
 	GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-	GameTooltip:SetItemByID(row.id)
+	local ids, others = part and { part.id } or row.ids, part and part.others or row.others
+	if part or #row.ids == 1 then
+		GameTooltip:SetItemByID(ids[1])
+	else
+		GameTooltip:SetText(sectionName(row))
+		GameTooltip:AddLine("Everything in this section counts towards " .. row.want .. ".", 1, 1, 1)
+	end
 	local raider = ns.db.chars[Tracker.Viewed()]
-	local bags, bank = 0, 0
-	for _, id in ipairs(row.ids) do
+	local bags, bank, mail = 0, 0, 0
+	for _, id in ipairs(ids) do
 		bags, bank = bags + (raider.bags[id] or 0), bank + (raider.bank[id] or 0)
+		mail = mail + Core.InMail(raider, id)
 	end
 	GameTooltip:AddLine(" ")
-	if #row.ids > 1 then
-		local moves = {}
-		for _, part in ipairs(row.parts) do
-			local n = returning and part.back or part.send
-			if n > 0 then moves[part.id] = (returning and ", send back " or ", send ") .. n end
-			if not returning and part.here > 0 then moves[part.id] = (moves[part.id] or "") .. ", take out " .. part.here end
-		end
-		GameTooltip:AddLine("Any of these counts:", 1, 0.82, 0)
-		for _, id in ipairs(row.ids) do
-			GameTooltip:AddDoubleLine(ns.ItemName(id), "has " .. Core.Held(raider, id) .. (moves[id] or ""), 1, 1, 1, 1, 1, 1)
-		end
-		GameTooltip:AddLine(" ")
-	end
 	GameTooltip:AddDoubleLine(raider.name .. ", bags", bags, 1, 1, 1, 1, 1, 1)
 	GameTooltip:AddDoubleLine(raider.name .. ", bank", bank, 1, 1, 1, 1, 1, 1)
-	if row.mail > 0 then GameTooltip:AddDoubleLine("In the mail", row.mail, 1, 1, 1, 1, 1, 1) end
+	if mail > 0 then GameTooltip:AddDoubleLine("In the mail", mail, 1, 1, 1, 1, 1, 1) end
 	if Tracker.Viewed() ~= ns.meKey then
-		GameTooltip:AddDoubleLine("This character", Core.Sum(Core.Held, ns.me, row.ids), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("This character", Core.Sum(Core.Held, ns.me, ids), 1, 1, 1, 1, 1, 1)
 	end
-	for _, other in ipairs(row.others) do
+	for _, other in ipairs(others) do
 		GameTooltip:AddDoubleLine(other.name, other.count, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
 	end
-	if row.need > 0 then GameTooltip:AddDoubleLine("Still to get", row.need, 1, 0.3, 0.3, 1, 0.3, 0.3) end
+	if row.need > 0 and not part then GameTooltip:AddDoubleLine("Still to get", row.need, 1, 0.3, 0.3, 1, 0.3, 0.3) end
 	GameTooltip:AddLine("Drag to move. Right-click for alternatives.", 0.6, 0.6, 0.6)
 	GameTooltip:Show()
 end
@@ -149,7 +230,7 @@ local function editNumber(id)
 	if not line then return end
 	local view = frame.scroll:GetHeight()
 	frame.scroll:UpdateScrollChildRect()
-	frame.scroll:SetVerticalScroll(math.max(0, math.min((i - 1) * ROW, #Tracker.Rows() * ROW - view)))
+	frame.scroll:SetVerticalScroll(math.max(0, math.min((i - 1) * ROW, frame.content:GetHeight() - view)))
 	line.want:SetFocus()
 	line.want:HighlightText()
 end
@@ -161,11 +242,18 @@ local function addItem(id)
 			say(ns.ItemName(id) .. " is already here. Change its number.")
 		else
 			local old, ids = removed[id], { id }
+			local section = old and old.section and lineFor(old.section)
 			Tracker.SetWant(id, old and old.want or Tracker.UsualWant(id), use)
 			for _, alt in ipairs(old and old.ids or {}) do
 				if alt ~= id and not lineFor(alt) then ids[#ids + 1] = alt end
 			end
-			if old then Tracker.Group(ids, old.want, use, old.pos) end
+			if section then -- back to the alternatives it was with
+				ids = { unpack(section.row.ids) }
+				ids[#ids + 1] = id
+				Tracker.Group(ids, section.row.want, use)
+			elseif old then
+				Tracker.Group(ids, old.want, use, old.pos)
+			end
 			say(("Added %s to the %s. Type how many you want."):format(ns.ItemName(id), where))
 		end
 	end
@@ -185,9 +273,19 @@ local function removeItem(row)
 	if not use then return end
 	removed[row.id] = row
 	for _, id in ipairs(row.ids) do Tracker.SetWant(id, 0, use) end
-	local alts = #row.ids - 1
-	local what = ns.ItemName(row.id) .. (alts > 0 and (" and %d alternative%s"):format(alts, alts == 1 and "" or "s") or "")
-	say(("Removed %s from the %s. Add it again to undo."):format(what, where))
+	local what = #row.ids > 1 and ("the %s section (%d items)"):format(sectionName(row), #row.ids) or ns.ItemName(row.id)
+	say(("Removed %s from the %s. Add %s again to undo."):format(what, where, #row.ids > 1 and ns.ItemName(row.id) or "it"))
+	ns.Changed()
+end
+
+-- Take one alternative off the list. The others stay.
+local function removePart(row, id)
+	local use, where = inUse()
+	if not use then return end
+	Tracker.SetWant(id, 0, use)
+	local rest = row.ids[1] == id and row.ids[2] or row.ids[1]
+	removed[id] = { want = row.want, section = rest }
+	say(("Removed %s from the %s. Add it again to undo."):format(ns.ItemName(id), where))
 	ns.Changed()
 end
 
@@ -204,7 +302,7 @@ local function moveRow(id, place)
 	say("")
 end
 
--- `row` becomes an alternative of `into`, with everything that already counted for it.
+-- The items of `row` join the section of `into`.
 local function joinRows(row, into)
 	local use = inUse()
 	if not use then return end
@@ -216,11 +314,11 @@ local function joinRows(row, into)
 	local place
 	for i, other in ipairs(rows) do if other.id == into.id then place = i end end
 	Tracker.Group(ids, into.want, use, place)
-	say(("%s now counts as %s too."):format(ns.ItemName(row.id), ns.ItemName(into.id)))
+	say("They share one number now. Having any of them counts.")
 	ns.Changed()
 end
 
-local function splitRow(row, id)
+local function splitRow(id)
 	local use = inUse()
 	if not use then return end
 	Tracker.Ungroup(id, use)
@@ -228,47 +326,88 @@ local function splitRow(row, id)
 	ns.Changed()
 end
 
--- Name a row after another of its items. That is the one the auction house step buys.
-local function nameRow(row, id)
-	local use = inUse()
-	if not use then return end
-	local ids = { id }
-	for _, other in ipairs(row.ids) do if other ~= id then ids[#ids + 1] = other end end
-	Tracker.Group(ids, row.want, use)
-	say("")
-	ns.Changed()
-end
-
--- The menu under a right click on a row.
-local function rowMenu(row)
-	return function(_, root)
-		if #row.ids > 1 then
-			root:CreateTitle("Buy this one")
-			for _, id in ipairs(row.ids) do
-				root:CreateRadio(ns.ItemName(id), function(i) return i == row.id end, function(i) nameRow(row, i) end, id)
-			end
-			local split = root:CreateButton("Give its own row")
-			for _, id in ipairs(row.ids) do
-				split:CreateButton(ns.ItemName(id), function() splitRow(row, id) end)
-			end
-		else
-			root:CreateTitle(ns.ItemName(row.id))
-		end
-		local join = root:CreateButton("Is an alternative to")
-		join:SetScrollMode(400)
-		for _, other in ipairs(Tracker.Rows()) do
-			if other.id ~= row.id then
-				join:CreateButton(ns.ItemName(other.id), function() joinRows(row, other) end)
-			end
-		end
+local function rowWith(id)
+	for _, row in ipairs(Tracker.Rows()) do
+		for _, known in ipairs(row.ids) do if known == id then return row end end
 	end
 end
 
--- Which place the mouse is at: 1 is above the first row.
+-- Tick or untick an item in the menu of alternatives.
+local function toggleAlternative(row, id)
+	local use = inUse()
+	if not use then return end
+	local now = rowWith(id)
+	if now and now.id == row.id then
+		if #row.ids > 1 then removePart(row, id) end
+		return
+	end
+	if now and #now.ids > 1 then Tracker.Ungroup(id, use) end
+	joinRows(now and rowWith(id) or { id = id, ids = { id } }, row)
+end
+
+-- The menu under a right click on a row. `part` is the alternative that was clicked, if any.
+-- It stays open while ticking, so it looks up the row anew each time.
+local function rowMenu(row, part)
+	local known = { unpack(row.ids) }
+	local function live()
+		for _, id in ipairs(known) do
+			local now = rowWith(id)
+			if now then return now end
+		end
+	end
+	local function ticked(id)
+		local now, with = live(), rowWith(id)
+		return now ~= nil and with ~= nil and now.id == with.id
+	end
+	local function toggle(id)
+		finishEdit()
+		local now = live()
+		if not now then return end
+		toggleAlternative(now, id)
+		known[#known + 1] = id
+	end
+	return function(_, root)
+		root:SetScrollMode(500)
+		local kind = kindOf[part and part.id or row.id]
+		root:CreateTitle("What else will do?")
+		if kind then
+			for _, id in ipairs(kind) do
+				if #row.ids > 1 or id ~= row.id then root:CreateCheckbox(ns.ItemName(id), ticked, toggle, id) end
+			end
+		end
+		local others = {}
+		for _, other in ipairs(Tracker.Rows()) do
+			if other.id ~= row.id and not (kind and #other.ids == 1 and kindOf[other.id] == kind) then others[#others + 1] = other end
+		end
+		if #others > 0 then
+			local join = root:CreateButton(kind and "Something else on this list" or "Pick from this list")
+			join:SetScrollMode(400)
+			for _, other in ipairs(others) do
+				join:CreateButton(rowName(other), function()
+					local now = live()
+					if now then joinRows(other, now) end
+				end)
+			end
+		end
+		if part then root:CreateButton("Give " .. ns.ItemName(part.id) .. " its own row", function() splitRow(part.id) end) end
+	end
+end
+
+-- How many lines a row takes: a section has one for its name and one per alternative.
+local function height(row)
+	return #row.ids > 1 and #row.ids + 1 or 1
+end
+
+-- Which place the mouse is nearest to, and how many lines down that is. 1 is above the first row.
 local function placeUnderMouse()
 	local _, y = GetCursorPosition()
-	local down = frame.content:GetTop() - y / frame.content:GetEffectiveScale()
-	return math.max(1, math.min(#Tracker.Rows() + 1, math.floor(down / ROW + 0.5) + 1))
+	local down = (frame.content:GetTop() - y / frame.content:GetEffectiveScale()) / ROW
+	local place, at, edge = 1, 0, 0
+	for i, row in ipairs(Tracker.Rows()) do
+		edge = edge + height(row)
+		if math.abs(down - edge) < math.abs(down - at) then place, at = i + 1, edge end
+	end
+	return place, at
 end
 
 local function endDrag(drop)
@@ -277,7 +416,7 @@ local function endDrag(drop)
 	if not id then return end
 	marker.id = nil
 	marker:Hide()
-	if drop and frame.scroll:IsMouseOver(ROW, -ROW) then moveRow(id, placeUnderMouse()) end
+	if drop and frame.scroll:IsMouseOver(ROW, -ROW) then moveRow(id, (placeUnderMouse())) end
 	ns.Changed()
 end
 
@@ -305,11 +444,11 @@ local function makeMarker()
 		y = y / scroll:GetEffectiveScale()
 		local way = y > scroll:GetTop() - ROW / 2 and -1 or y < scroll:GetBottom() + ROW / 2 and 1 or 0
 		if way ~= 0 then
-			local most = math.max(0, #Tracker.Rows() * ROW - scroll:GetHeight())
+			local most = math.max(0, frame.content:GetHeight() - scroll:GetHeight())
 			scroll:SetVerticalScroll(math.max(0, math.min(most, scroll:GetVerticalScroll() + way * 10 * ROW * elapsed)))
 		end
 		self:ClearAllPoints()
-		self:SetPoint("TOPLEFT", 0, 1 - (placeUnderMouse() - 1) * ROW)
+		self:SetPoint("TOPLEFT", 0, 1 - select(2, placeUnderMouse()) * ROW)
 	end)
 	marker:Hide()
 	frame.marker = marker
@@ -427,17 +566,27 @@ local function makeLine(parent, index)
 	line:SetScript("OnMouseUp", function(self, button)
 		if button ~= "RightButton" or GetCursorInfo() then return dropItem() end
 		finishEdit()
-		if self.row then MenuUtil.CreateContextMenu(self, rowMenu(self.row)) end
+		if self.row then MenuUtil.CreateContextMenu(self, rowMenu(self.row, self.part)) end
 	end)
 	line:RegisterForDrag("LeftButton")
 	line:SetScript("OnDragStart", startDrag)
 	line:SetScript("OnDragStop", function() endDrag(true) end)
 
+	line.band = line:CreateTexture(nil, "BACKGROUND") -- behind the name of a section
+	line.band:SetPoint("TOPLEFT", 0, -1)
+	line.band:SetPoint("BOTTOMRIGHT", 0, 1)
+	line.band:SetColorTexture(1, 0.82, 0, 0.12)
+	line.bar = line:CreateTexture(nil, "ARTWORK") -- ties alternatives to their section
+	line.bar:SetPoint("TOPLEFT", 6, 0)
+	line.bar:SetPoint("BOTTOMLEFT", 6, 0)
+	line.bar:SetWidth(2)
+	line.bar:SetColorTexture(1, 0.82, 0, 0.5)
+
 	line.check = CreateFrame("CheckButton", nil, line, "UICheckButtonTemplate")
 	line.check:SetSize(20, 20)
 	line.check:SetPoint("LEFT", 0, 0)
 	line.check:SetScript("OnClick", function(self)
-		skip[line.row.id] = not self:GetChecked() or nil
+		skip[line.part and line.part.id or line.row.id] = not self:GetChecked() or nil
 		ns.Changed()
 	end)
 
@@ -450,11 +599,6 @@ local function makeLine(parent, index)
 	line.name:SetWidth(160)
 	line.name:SetJustifyH("LEFT")
 	line.name:SetWordWrap(false)
-
-	line.more = line:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall") -- number of alternatives
-	line.more:SetPoint("LEFT", 186, 0)
-	line.more:SetWidth(22)
-	line.more:SetJustifyH("LEFT")
 
 	line.held = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	line.held:SetPoint("LEFT", 208, 0)
@@ -503,7 +647,8 @@ local function makeLine(parent, index)
 	line.remove:SetScript("OnEnter", function(self)
 		self:SetAlpha(1)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Remove from the list")
+		GameTooltip:SetText(line.part and "Remove this alternative"
+			or line.row and #line.row.ids > 1 and "Remove the whole section" or "Remove from the list")
 		GameTooltip:Show()
 	end)
 	line.remove:SetScript("OnLeave", function(self)
@@ -511,10 +656,10 @@ local function makeLine(parent, index)
 		GameTooltip:Hide()
 	end)
 	line.remove:SetScript("OnClick", function()
-		local row = line.row
+		local row, part = line.row, line.part
 		if line.want:HasFocus() then line.want.row = nil end -- no use for its new number
 		finishEdit()
-		removeItem(row)
+		if part then removePart(row, part.id) else removeItem(row) end
 	end)
 	return line
 end
@@ -608,10 +753,10 @@ end
 local function movable(rows, what)
 	local out, items, unticked = {}, 0, false
 	for _, row in ipairs(rows) do
-		if row[what] > 0 and not skip[row.id] then
+		if row[what] > 0 and not isOff(row) then
 			out[#out + 1] = row
 			items = items + row[what]
-		elseif row[what] > 0 then
+		elseif row[what] > 0 or (row.kept > 0 and what ~= "buy") then
 			unticked = true
 		end
 	end
@@ -632,7 +777,9 @@ end
 -- A purchase only stands as long as the checklist asks for it.
 local function reviewPurchase(rows)
 	local wanted = {}
-	for _, row in ipairs((movable(rows, "buy"))) do wanted[row.id] = row.buy end
+	for _, row in ipairs((movable(rows, "buy"))) do
+		for _, id in ipairs(buyable(row)) do wanted[id] = row.buy end
+	end
 	Buyer.Review(wanted)
 end
 
@@ -657,20 +804,23 @@ local function buyStep(rows)
 	local ticked, _, unticked = movable(rows, "buy")
 	local wanted = {}
 	for _, row in ipairs(ticked) do -- one without an answer is not offered again this visit
-		if not Buyer.Unsure(row.id) then wanted[#wanted + 1] = row end
+		if not rowUnsure(row) then wanted[#wanted + 1] = row end
 	end
-	local unpriced, sum, best, dear = {}, 0, nil, nil
+	local unpriced, items, sum, best, dear = {}, {}, 0, nil, nil
 	for _, row in ipairs(wanted) do
-		local offer = Buyer.Offer(row.id)
-		if not offer or (offer.more and row.buy > offer.need) then
-			unpriced[#unpriced + 1] = row
-		else
-			local count, total = Core.Cost(offer.tiers, row.buy)
-			sum = sum + total
-			if count > 0 then
-				local choice = { id = row.id, count = count, total = total, wanted = row.buy }
-				if total <= GetMoney() then best = best or choice else dear = dear or choice end
+		local known = true
+		for _, id in ipairs(buyable(row)) do
+			local offer, item = Buyer.Offer(id), { id = id, buy = row.buy }
+			items[#items + 1] = item
+			if not offer or (offer.more and row.buy > offer.need) then
+				unpriced[#unpriced + 1] = item
+				known = false
 			end
+		end
+		for _, pick in ipairs(known and cheapest(row) or {}) do
+			sum = sum + pick.total
+			local choice = { id = pick.id, count = pick.count, total = pick.total, wanted = row.buy, once = #row.ids > 1 }
+			if pick.total <= GetMoney() then best = best or choice else dear = dear or choice end
 		end
 	end
 	if #unpriced > 0 then
@@ -681,10 +831,10 @@ local function buyStep(rows)
 	if next then
 		local text = ("%d %s for %s"):format(next.count, ns.ItemName(next.id), GetMoneyString(next.total))
 		if not best then return "Not enough gold: " .. text, false end
-		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count, next.wanted) end,
+		return "Buy " .. text, true, function() Buyer.Ask(next.id, next.count, next.wanted, next.once) end,
 			("Everything ticked costs about %s. Untick what you do not want."):format(GetMoneyString(sum))
 	end
-	if #wanted > 0 then return "None for sale. Check again", true, function() Buyer.Check(wanted) end end
+	if #items > 0 then return "None for sale. Check again", true, function() Buyer.Check(items) end end
 	return unticked and "Tick an item to buy it" or "Nothing to buy", false
 end
 
@@ -807,6 +957,42 @@ local function create()
 	UI.frame = frame
 end
 
+-- Put a row in a line. With `part` the line is for that alternative of it.
+local function fill(line, row, part)
+	local section = #row.ids > 1 and not part
+	local id = part and part.id or row.id
+	line.row, line.part = row, part
+	line:SetAlpha(frame.marker.id == row.id and 0.4 or 1)
+	line.band:SetShown(section)
+	line.bar:SetShown(part ~= nil)
+	local indent = part and 16 or 0
+	line.check:SetPoint("LEFT", indent, 0)
+	line.icon:SetPoint("LEFT", 24 + indent, 0)
+	line.icon:SetShown(not section)
+	line.icon:SetTexture(not section and C_Item.GetItemIconByID(id) or nil)
+	line.name:SetPoint("LEFT", section and 6 or 48 + indent, 0)
+	line.name:SetWidth(section and 202 or 160 - indent)
+	line.name:SetText(section and YELLOW .. sectionName(row) .. "|r" .. GREY .. "  any of these " .. #row.ids .. "|r" or ns.ItemName(id))
+	line.held:SetText(part and part.held or row.held)
+	line.want:SetShown(not part)
+	if not part and not line.want:HasFocus() then line.want:SetText(row.want) end
+	line.status:SetText(part and partText(row, part) or statusText(row))
+	local tick
+	if section then
+		tick = false
+	elseif part then
+		tick = part.send > 0 or part.here > 0 or part.back > 0 or part.kept > 0
+			or (not returning and ns.auctionOpen and row.buy > 0 and not part.soulbound)
+	elseif returning then
+		tick = row.back > 0
+	else
+		tick = row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0)
+	end
+	line.check:SetShown(tick)
+	line.check:SetChecked(not skip[id])
+	line:Show()
+end
+
 function UI.Refresh()
 	if not frame or not frame:IsShown() then return end
 	local rows, key = Tracker.Rows()
@@ -833,33 +1019,24 @@ function UI.Refresh()
 		frame.lists:SetEnabled(#Tracker.BankToons() > 0)
 	end
 
-	local ready = 0
-	for i, row in ipairs(rows) do
-		local line = lines[i] or makeLine(frame.content, i)
-		lines[i] = line
-		line.row = row
-		line.icon:SetTexture(C_Item.GetItemIconByID(row.id))
-		line.name:SetText(ns.ItemName(row.id))
-		line.name:SetWidth(#row.ids > 1 and 136 or 160)
-		line.more:SetText(#row.ids > 1 and "+" .. #row.ids - 1 or "")
-		line:SetAlpha(frame.marker.id == row.id and 0.4 or 1)
-		line.held:SetText(row.held)
-		if not line.want:HasFocus() then line.want:SetText(row.want) end
-		line.status:SetText(statusText(row))
-		if returning then
-			line.check:SetShown(row.back > 0)
-		else
-			line.check:SetShown(row.send > 0 or row.here > 0 or (ns.auctionOpen and row.buy > 0))
-		end
-		line.check:SetChecked(not skip[row.id])
-		if row.short == 0 then ready = ready + 1 end
-		line:Show()
+	local ready, shown = 0, 0
+	local function add(row, part)
+		shown = shown + 1
+		lines[shown] = lines[shown] or makeLine(frame.content, shown)
+		fill(lines[shown], row, part)
 	end
-	for i = #rows + 1, #lines do
-		lines[i].row = nil
+	for _, row in ipairs(rows) do
+		add(row)
+		if #row.ids > 1 then
+			for _, part in ipairs(row.parts) do add(row, part) end
+		end
+		if row.short == 0 then ready = ready + 1 end
+	end
+	for i = shown + 1, #lines do
+		lines[i].row, lines[i].part = nil, nil
 		lines[i]:Hide()
 	end
-	frame.content:SetHeight(math.max(1, #rows * ROW))
+	frame.content:SetHeight(math.max(1, shown * ROW))
 
 	if not raider then
 		frame.empty:SetText("Log in to your main, type /rnp and tick \"This character raids\".\n\nThen come back here.")
@@ -911,7 +1088,7 @@ function UI.Refresh()
 		frame.send:SetEnabled(true)
 	end
 	frame.status:SetText(hint or Sender.status ~= "" and Sender.status
-		or "Click a number to change it. Drag a row to move it. Right-click a row for alternatives.")
+		or "Click a number to change it. Drag a row to move it. Right-click it to pick what else will do.")
 end
 
 function UI.Show()

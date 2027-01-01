@@ -189,19 +189,20 @@ function Buyer.Check(rows)
 	start()
 end
 
--- buy: { id =, wanted =, expected = the price of one, as last shown }
+-- buy: { id =, wanted =, once =, expected = the price of one, as last shown }
 local function lookAtSingle(buy)
 	search = { ids = { buy.id }, need = { [buy.id] = buy.wanted }, at = 1, buy = buy }
 	start()
 end
 
 -- First click. The game answers with the final price. `wanted` is what the checklist asks
--- for, which can be more than the `count` that is for sale.
-function Buyer.Ask(id, count, wanted)
+-- for, which can be more than the `count` that is for sale. With `once`, a single auction is
+-- not followed by the next one, because an alternative may be cheaper by then.
+function Buyer.Ask(id, count, wanted, once)
 	if not ns.auctionOpen or Buyer.State() or count < 1 then return end
 	if offers[id].single then
 		Buyer.note = ""
-		return lookAtSingle({ id = id, wanted = wanted, expected = offers[id].tiers[1].price })
+		return lookAtSingle({ id = id, wanted = wanted, once = once, expected = offers[id].tiers[1].price })
 	end
 	local _, total = Core.Cost(offers[id].tiers, count)
 	order = { id = id, count = count, wanted = wanted, expected = total, state = "quoting", deadline = GetTime() + ANSWER }
@@ -292,7 +293,7 @@ end
 function offerSingle(buy)
 	local best = offers[buy.id].tiers[1]
 	if not best then return say(ns.ItemName(buy.id) .. " is not for sale any more.") end
-	order = { id = buy.id, count = 1, wanted = buy.wanted, expected = buy.expected, auction = best.auction,
+	order = { id = buy.id, count = 1, wanted = buy.wanted, once = buy.once, expected = buy.expected, auction = best.auction,
 		deadline = GetTime() + HOLD }
 	quoted(best.price)
 end
@@ -304,7 +305,7 @@ local function bought()
 	local text = ("Bought %d %s for %s. Pick it up at a mailbox."):format(done.count, ns.ItemName(done.id), GetMoneyString(done.total))
 	ns.Print(text)
 	endOrder(text)
-	if done.auction and done.wanted > 1 and ns.auctionOpen then
+	if done.auction and done.wanted > 1 and not done.once and ns.auctionOpen then
 		lookAtSingle({ id = done.id, wanted = done.wanted - 1, expected = done.total })
 	end
 end

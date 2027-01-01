@@ -135,7 +135,8 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - **FR-019**: System MUST drop an unconfirmed purchase as soon as the checklist no longer asks for exactly that item and number.
 - **FR-018**: System MUST count a purchase as in the mail until it is taken out, and MUST NOT offer an item again after a purchase without an answer.
 - **FR-024**: Users MUST be able to change the order of the rows by dragging, and the order MUST be kept. (Player feedback, 2027-01-01)
-- **FR-025**: Users MUST be able to make items alternatives of each other. Alternatives share one row and one target; what is held, mailed, banked or on other characters counts for any of them. Only the item the row is named after is bought. (Player feedback, 2027-01-01)
+- **FR-025**: Users MUST be able to make items alternatives of each other. Alternatives form a section with one target, named after what they do; every item is listed by name with its own count and status, and what is held, mailed, banked or on other characters counts for any of them. (Player feedback, 2027-01-01; section asked for by Shep the same day)
+- **FR-026**: For a section, System MUST buy the cheapest mix of its items that can be bought and are ticked.
 - **FR-014**: The add-on MUST NOT contain anything specific to one player. Updates MUST keep lists the user has saved.
 
 ### Key Entities

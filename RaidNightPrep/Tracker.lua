@@ -371,10 +371,15 @@ function Tracker.NextRaider()
 	end
 end
 
+-- Cannot be mailed or bought. The game knows once it has loaded the item.
+local soulbound = setmetatable({}, { __index = function(_, id)
+	return ns.SOULBOUND[id] or select(14, C_Item.GetItemInfo(id)) == 1
+end })
+
 function Tracker.Rows()
 	local key = Tracker.Viewed()
 	if not key then return {}, nil end
-	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), ns.SOULBOUND), key
+	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), soulbound, ns.skip), key
 end
 
 -- Lists ------------------------------------------------------------------------------

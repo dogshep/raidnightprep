@@ -252,6 +252,7 @@ function Mock:install(db)
 			end
 			return n
 		end,
+		GetItemInfo = function(id) if m.bop and m.bop[id] then return "", "", 1, 1, 1, "", "", 1, "", 1, 1, 1, 1, 1 end end,
 		GetItemNameByID = function(id) return Mock.names and Mock.names[id] end,
 		GetItemIconByID = function() return 1 end, DoesItemExistByID = function(id) return id ~= 999999 end, RequestLoadItemDataByID = function() end,
 	}

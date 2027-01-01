@@ -140,12 +140,33 @@ local function budgets(me, mine)
 	end
 end
 
+-- The other characters that are not raiders and have any of these items, most first.
+local function holders(db, raiderKey, meKey, ids)
+	local out, total = {}, 0
+	for key, char in pairs(db.chars) do
+		if key ~= raiderKey and key ~= meKey and char.side == db.chars[raiderKey].side and not char.raider then
+			local n = Core.Sum(Core.Held, char, ids) + Core.Sum(Core.InMail, char, ids)
+			if n > 0 then
+				out[#out + 1] = { name = char.name, count = n }
+				total = total + n
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.count ~= b.count then return a.count > b.count end
+		return a.name < b.name
+	end)
+	return out, total
+end
+
 -- One row per line on the raider's lists.
 --   me        the character being played
 --   sendable  itemID -> how many of it in my bags can be mailed
--- row.parts says for each item of the row that can be mailed how many to move:
--- { id =, send =, here =, back = }. The row itself has the totals.
-function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
+--   off       itemID -> true for an alternative that is unticked: another one takes its place
+-- row.parts has one entry per item of the row, with how many of it to move:
+-- { id =, soulbound =, held =, mail =, send =, here =, back =, kept =, others = }.
+-- `kept` is what stays because it is unticked. The row itself has the totals.
+function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound, off)
 	local raider, me = db.chars[raiderKey], db.chars[meKey]
 	local rows = Core.Targets(db.lists, raider.use, listNames)
 	local mine = {}
@@ -158,58 +179,59 @@ function Core.Plan(db, raiderKey, meKey, sendable, listNames, soulbound)
 		row.held = Core.Sum(Core.Held, raider, row.ids)
 		row.mail = Core.Sum(Core.InMail, raider, row.ids)
 		row.short = math.max(0, row.want - row.held - row.mail)
-		row.send, row.here, row.post, row.others, row.need, row.buy, row.back = 0, 0, 0, {}, row.short, 0, 0
+		row.send, row.here, row.post, row.back, row.kept = 0, 0, 0, 0, 0
 		row.parts = {}
-		for _, id in ipairs(row.ids) do
-			if not soulbound[id] then row.parts[#row.parts + 1] = { id = id, send = 0, here = 0, back = 0 } end
-		end
-		row.soulbound = #row.parts == 0
-		if not row.soulbound then
-			if raiderKey == meKey then
-				for _, part in ipairs(row.parts) do
-					part.back = sendable[part.id] or 0
-					row.back = row.back + part.back
-				end
-			else
-				local left = row.short
-				-- First what is in the bags, whichever item it is, then the bank, then the mail.
-				for _, part in ipairs(row.parts) do
-					local spare = budget(part.id)
-					local n = math.max(0, math.min(left, sendable[part.id] or 0, spare.held))
-					part.send, row.send, left = n, row.send + n, left - n
-					spare.held, spare.all = spare.held - n, spare.all - n
-				end
-				for _, part in ipairs(row.parts) do
-					local spare = budget(part.id)
-					local n = math.max(0, math.min(left, me.bank[part.id] or 0, spare.held))
-					part.here, row.here, left = n, row.here + n, left - n
-					spare.held, spare.all = spare.held - n, spare.all - n
-				end
-				for _, part in ipairs(row.parts) do
-					local spare = budget(part.id)
-					local n = math.max(0, math.min(left, Core.InMail(me, part.id), spare.all))
-					row.post, left, spare.all = row.post + n, left - n, spare.all - n
-				end
+		local ticked, unticked, movable = {}, {}, {}
+		for i, id in ipairs(row.ids) do
+			local part = { id = id, soulbound = soulbound[id] or false, held = Core.Held(raider, id),
+				mail = Core.InMail(raider, id), send = 0, here = 0, back = 0, kept = 0, others = {} }
+			row.parts[i] = part
+			if not part.soulbound then
+				movable[#movable + 1] = id
+				part.others = holders(db, raiderKey, meKey, { id })
+				local to = #row.ids > 1 and off and off[id] and unticked or ticked
+				to[#to + 1] = part
 			end
-			local elsewhere = 0
-			for key, char in pairs(db.chars) do
-				if key ~= raiderKey and key ~= meKey and char.side == raider.side and not char.raider then
-					local n = 0
-					for _, part in ipairs(row.parts) do n = n + Core.Held(char, part.id) + Core.InMail(char, part.id) end
-					if n > 0 then
-						row.others[#row.others + 1] = { name = char.name, count = n }
-						elsewhere = elsewhere + n
+		end
+		row.soulbound = #movable == 0
+		if raiderKey == meKey then
+			for _, part in ipairs(ticked) do
+				part.back = sendable[part.id] or 0
+				row.back = row.back + part.back
+			end
+			for _, part in ipairs(unticked) do
+				part.kept = sendable[part.id] or 0
+				row.kept = row.kept + part.kept
+			end
+		else
+			local left = row.short
+			-- First what is in the bags, whichever item it is, then the bank, then the mail.
+			local function take(parts, what, has)
+				for _, part in ipairs(parts) do
+					local spare = budget(part.id)
+					local n = math.max(0, math.min(left, has(part.id), what == "post" and spare.all or spare.held))
+					if what ~= "post" then
+						part[what], spare.held = part[what] + n, spare.held - n
 					end
+					row[what], left, spare.all = row[what] + n, left - n, spare.all - n
 				end
 			end
-			table.sort(row.others, function(a, b)
-				if a.count ~= b.count then return a.count > b.count end
-				return a.name < b.name
-			end)
-			row.need = math.max(0, row.short - row.send - row.here - row.post - elsewhere)
-			-- Only the item the row is named after is bought.
-			row.buy = soulbound[row.id] and 0 or row.need
+			local function bags(id) return sendable[id] or 0 end
+			local function bank(id) return me.bank[id] or 0 end
+			local function mail(id) return Core.InMail(me, id) end
+			take(ticked, "send", bags)
+			take(ticked, "here", bank)
+			take(ticked, "post", mail)
+			take(unticked, "kept", bags)
+			take(unticked, "kept", bank)
+			take(unticked, "post", mail)
 		end
+		local elsewhere
+		row.others, elsewhere = holders(db, raiderKey, meKey, movable)
+		if row.soulbound then elsewhere = 0 end
+		local stock = raiderKey == meKey and 0 or row.send + row.here + row.post + row.kept
+		row.need = math.max(0, row.short - stock - elsewhere)
+		row.buy = row.soulbound and 0 or row.need
 	end
 	return rows
 end
@@ -224,6 +246,32 @@ function Core.Cost(tiers, count)
 		got, total, last = got + n, total + n * tier.price, tier.price
 	end
 	return got, total, last
+end
+
+-- The cheapest way to get `need` pieces when any of several items will do.
+-- `offers` is { { id =, tiers = } }. Returns { { id =, count =, total = } }, cheapest first.
+function Core.Cheapest(offers, need)
+	local all, picks, known = {}, {}, {}
+	for _, offer in ipairs(offers) do
+		for _, tier in ipairs(offer.tiers) do
+			all[#all + 1] = { id = offer.id, price = tier.price, count = tier.count, at = #all + 1 }
+		end
+	end
+	table.sort(all, function(a, b)
+		if a.price ~= b.price then return a.price < b.price end
+		return a.at < b.at
+	end)
+	for _, tier in ipairs(all) do
+		local n = math.min(tier.count, need)
+		if n <= 0 then break end
+		local pick = known[tier.id]
+		if not pick then
+			pick = { id = tier.id, count = 0, total = 0 }
+			known[tier.id], picks[#picks + 1] = pick, pick
+		end
+		pick.count, pick.total, need = pick.count + n, pick.total + n * tier.price, need - n
+	end
+	return picks
 end
 
 -- Choose stacks that add up to exactly `amount`. Prefers one exact stack, then

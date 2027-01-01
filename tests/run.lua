@@ -1060,16 +1060,50 @@ test("alternatives: a raider keeps its own shared target, once", function()
 	eq(rows[1].send + rows[2].send, 6, "never more than it can spare")
 end)
 
-test("alternatives: other toons' stock counts, and only the named item is bought", function()
+local function statusOf(m, id, part)
+	for _, f in ipairs(m.frames) do
+		if f.row and f.remove and f.shown and (part and f.part and f.part.id == id or not part and f.row.id == id) then
+			return (f.status:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), f
+		end
+	end
+end
+
+test("alternatives: other toons' stock counts, and the cheapest of them is bought", function()
 	local db = mainDB({}, grouped(10))
 	banker(db, function(m) m:put(0, 1, MIGHT, 4) end)
 	local m = Mock.new({ guid = "main", first = "Shep", surname = "Dog" })
-	m.market = { [FIREWATER] = { { 7, 50 } }, [MIGHT] = { { 1, 50 } } }
+	m.market = { [FIREWATER] = { { 7, 2 }, { 9, 50 } }, [DISTILLED] = { { 8, 3 } }, [MIGHT] = { { 1, 50 } } }
+	m.bop = { [MIGHT] = true } -- cannot be bought, so its price does not matter
 	local ns = m:install(db)
 	m:auction(true)
-	for _ = 1, 3 do m:click(ns.UI.frame.send) m:run(3) end
-	eq(m.spent, 42, "6 Firewater")
+	eq(ns.Tracker.Rows()[1].need, 10, "a soulbound item on another toon is no help")
+	eq(ns.UI.frame.send:GetText(), "Check prices for 2 items")
+	m:click(ns.UI.frame.send) m:run(3)
+	assert(statusOf(m, FIREWATER, true):find("^Buy 7"), statusOf(m, FIREWATER, true))
+	assert(statusOf(m, DISTILLED, true):find("^Buy 3"), statusOf(m, DISTILLED, true))
+	eq(statusOf(m, MIGHT, true), "Soulbound, can't be mailed")
+	local _, line = statusOf(m, FIREWATER, true)
+	line.check.checked = false m:click(line.check)
+	eq(statusOf(m, FIREWATER, true), "Not ticked")
+	assert(ns.UI.frame.send:GetText():find("^Buy 3"), ns.UI.frame.send:GetText())
+	line.check.checked = true m:click(line.check)
+	for _ = 1, 2 do m:click(ns.UI.frame.send) m:run(3) end
+	m.market[FIREWATER] = { { 9, 45 } } -- the cheap ones are gone
+	for _ = 1, 4 do m:click(ns.UI.frame.send) m:run(3) end
+	eq(m.spent, 2 * 7 + 5 * 9 + 3 * 8)
 	eq(ns.Tracker.Rows()[1].need, 0)
+end)
+
+test("alternatives: unticking one sends another instead, and never asks to buy what is there", function()
+	local db = mainDB({}, grouped(10))
+	local m, ns = banker(db, function(m) m:put(0, 1, FIREWATER, 20) m:put(0, 2, DISTILLED, 4) end)
+	eq(statusOf(m, FIREWATER, true), "Send 10") eq(statusOf(m, DISTILLED, true), "")
+	local _, line = statusOf(m, FIREWATER, true)
+	line.check.checked = false m:click(line.check)
+	eq(statusOf(m, FIREWATER, true), "Not ticked, has 6") eq(statusOf(m, DISTILLED, true), "Send 4")
+	eq(ns.Tracker.Rows()[1].need, 0)
+	send(m, ns)
+	eq(m.sentTo[1].items[DISTILLED], 4) eq(m.sentTo[1].items[FIREWATER], nil)
 end)
 
 test("alternatives: leftovers of every kind go back", function()
@@ -1091,32 +1125,62 @@ local function rightClick(ui, id)
 	return ui.m.menu
 end
 
-test("alternatives: made, renamed, removed, brought back and split in the window", function()
-	local ui = editing(only({ MONGOOSE, 7 }, { MIGHT, 10 }, { FAP, 5 }, { FIREWATER, 12 }))
-	rightClick(ui, MIGHT):find("Is an alternative to"):find("Winterfall Firewater").click()
-	local rows = ui.ns.Tracker.Rows()
-	eq(#rows, 3) eq(rows[3].id, FIREWATER) eq(rows[3].want, 12) eq(#rows[3].ids, 2)
-	eq(ui.line(FIREWATER).more:GetText(), "+1")
-	ui.type("juju might") ui.enter(ui.f.add)
-	assert(ui.f.status:GetText():find("already here"), ui.f.status:GetText())
+test("alternatives: picked from a menu, shown by name, removed, brought back and split", function()
+	local ui = editing(only({ MONGOOSE, 7 }, { FIREWATER, 12 }, { FAP, 5 }, { MIGHT, 10 }))
+	local function names()
+		local out = {}
+		for i, row in ipairs(ui.ns.Tracker.Rows()) do out[i] = table.concat(row.ids, "+") end
+		return table.concat(out, " ")
+	end
+	local menu = rightClick(ui, FIREWATER)
+	eq(menu:find("Winterfall Firewater"), nil, "not an alternative to itself")
+	menu:find("Distilled Firewater").click() -- was not on the list
+	menu:find("Juju Might").click() -- had its own row
+	eq(menu:find("Juju Might").on(), true) eq(menu:find("Distilled Firewater").on(), true)
+	local all = FIREWATER .. "+" .. DISTILLED .. "+" .. MIGHT
+	eq(names(), MONGOOSE .. " " .. all .. " " .. FAP)
+	eq(ui.ns.Tracker.Rows()[2].want, 12)
+	assert(ui.line(FIREWATER).name:GetText():find("Attack power.*any of these 3"), ui.line(FIREWATER).name:GetText())
+	for _, id in ipairs({ FIREWATER, DISTILLED, MIGHT }) do
+		local _, line = statusOf(ui.m, id, true)
+		eq(line.name:GetText(), ui.ns.ItemName(id)) eq(line.want:IsShown(), false)
+	end
+	eq(ui.line(FAP).name:GetText(), "Free Action Potion")
 
-	rightClick(ui, FIREWATER):find("Juju Might").click()
-	rows = ui.ns.Tracker.Rows()
-	eq(rows[3].id, MIGHT) eq(rows[3].want, 12)
-	local want = ui.line(MIGHT).want
+	local _, line = statusOf(ui.m, DISTILLED, true)
+	ui.m:click(line.remove)
+	eq(names(), MONGOOSE .. " " .. FIREWATER .. "+" .. MIGHT .. " " .. FAP)
+	ui.type("distilled") ui.enter(ui.f.add)
+	eq(names(), MONGOOSE .. " " .. FIREWATER .. "+" .. MIGHT .. "+" .. DISTILLED .. " " .. FAP, "undo")
+
+	local want = ui.line(FIREWATER).want
 	want:SetFocus() want:SetText("9") ui.enter(want)
-	eq(ui.ns.Tracker.Rows()[3].want, 9)
+	eq(ui.ns.Tracker.Rows()[2].want, 9)
+	ui.m:click(ui.line(FIREWATER).remove)
+	eq(names(), MONGOOSE .. " " .. FAP, "the whole section goes")
+	ui.type("winterfall") ui.enter(ui.f.add)
+	eq(names(), MONGOOSE .. " " .. FIREWATER .. "+" .. MIGHT .. "+" .. DISTILLED .. " " .. FAP, "undo, in its old place")
+	eq(ui.ns.Tracker.Rows()[2].want, 9)
 
-	ui.m:click(ui.line(MIGHT).remove)
-	eq(#ui.ns.Tracker.Rows(), 2, "the whole row goes")
-	assert(ui.f.status:GetText():find("Juju Might and 1 alternative from"), ui.f.status:GetText())
-	ui.type("juju might") ui.enter(ui.f.add)
-	rows = ui.ns.Tracker.Rows()
-	eq(#rows, 3) eq(#rows[3].ids, 2) eq(rows[3].want, 9)
+	_, line = statusOf(ui.m, MIGHT, true)
+	line.scripts.OnMouseUp(line, "RightButton")
+	ui.m.menu:find("Give Juju Might its own row").click()
+	eq(names(), MONGOOSE .. " " .. FIREWATER .. "+" .. DISTILLED .. " " .. MIGHT .. " " .. FAP)
+	menu = rightClick(ui, MONGOOSE)
+	menu:find("Something else on this list"):find("Free Action Potion").click()
+	assert(ui.line(MONGOOSE).name:GetText():find("Any of these"), "different kinds")
+end)
 
-	rightClick(ui, MIGHT):find("Give its own row"):find("Juju Might").click()
-	rows = ui.ns.Tracker.Rows()
-	eq(#rows, 4) eq(rows[3].id, FIREWATER) eq(rows[4].id, MIGHT) eq(#rows[3].ids, 1) eq(rows[4].want, 9)
+test("kinds: known items, each in one kind", function()
+	local _, _, ns = mainDB({})
+	local seen = {}
+	for _, kind in ipairs(ns.KINDS) do
+		assert(#kind > 1, kind.name)
+		for _, id in ipairs(kind) do
+			assert(ns.NAMES[id] and not seen[id], id)
+			seen[id] = true
+		end
+	end
 end)
 
 test("alternatives: two lists that share an item make one row, and edits reach both", function()
