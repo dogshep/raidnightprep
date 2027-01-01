@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+- Drag a row to change the order of your list.
+- Alternatives: right-click an item and tick what else will do, such as Distilled Firewater for Winterfall Firewater. They get a section of their own, such as "Attack power", with one number for all. Each alternative is listed by name, with how many you have and where the rest is.
+- At the auction house, a section buys whichever of its items are cheapest.
+- Items the game marks as soulbound when picked up now say so, and are not offered for buying.
+- Oil of Immolation shows up when you search for it.
+
 ## 0.4.1
 - Delete a list: click the list button, then "Delete a list".
 - Picking a starter list no longer puts it under "Your lists". It moves there once you change it.

@@ -98,7 +98,7 @@ function Tracker.IsOwnList(name)
 	local want = {}
 	for _, item in ipairs(starter) do want[item.id] = item.want end
 	for _, item in ipairs(list) do
-		if want[item.id] ~= item.want then return true end
+		if want[item.id] ~= item.want or item.alts or item.pos then return true end
 	end
 	return false
 end
@@ -224,8 +224,10 @@ function Tracker.Snapshot()
 	end
 	for _, list in pairs(ns.db.lists) do
 		for _, item in ipairs(list) do
-			local n = C_Item.GetItemCount(item.id, true) - C_Item.GetItemCount(item.id)
-			if n > 0 then me.bank[item.id] = n end
+			for _, id in ipairs(Core.Ids(item)) do
+				local n = C_Item.GetItemCount(id, true) - C_Item.GetItemCount(id)
+				if n > 0 then me.bank[id] = n end
+			end
 		end
 	end
 	me.updated = time()
@@ -369,23 +371,53 @@ function Tracker.NextRaider()
 	end
 end
 
+-- Cannot be mailed or bought. The game knows once it has loaded the item.
+local soulbound = setmetatable({}, { __index = function(_, id)
+	return ns.SOULBOUND[id] or select(14, C_Item.GetItemInfo(id)) == 1
+end })
+
 function Tracker.Rows()
 	local key = Tracker.Viewed()
 	if not key then return {}, nil end
-	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), ns.SOULBOUND), key
+	return Core.Plan(ns.db, key, ns.meKey, (Tracker.Mailable()), Tracker.ListNames(), soulbound, ns.skip), key
 end
 
 -- Lists ------------------------------------------------------------------------------
 
--- Set an item's number on some lists. `mustExist` leaves lists alone that do not have it.
+local function contains(item, ids)
+	for _, known in ipairs(Core.Ids(item)) do
+		for _, id in ipairs(ids) do if known == id then return true end end
+	end
+	return false
+end
+
+-- Name an entry after the first of `ids`, with the others as its alternatives.
+local function setIds(item, ids)
+	item.id, item.alts = ids[1], #ids > 1 and { unpack(ids, 2) } or nil
+end
+
+local function without(ids, gone)
+	local out = {}
+	for _, id in ipairs(ids) do if id ~= gone then out[#out + 1] = id end end
+	return out
+end
+
+-- Set an item's number on some lists. It counts for its alternatives too, but 0 only takes
+-- out the item itself. `mustExist` leaves lists alone that do not have it.
 function Tracker.SetWant(id, want, use, mustExist)
 	want = math.max(0, math.min(9999, math.floor(want)))
 	for name in pairs(use) do
 		local list, found = ns.db.lists[name] or {}, false
 		for i = #list, 1, -1 do
-			if list[i].id == id then
+			if contains(list[i], { id }) then
 				found = true
-				if want == 0 then table.remove(list, i) else list[i].want = want end
+				if want > 0 then
+					list[i].want = want
+				elseif list[i].alts then
+					setIds(list[i], without(Core.Ids(list[i]), id))
+				else
+					table.remove(list, i)
+				end
 			end
 		end
 		if not found and not mustExist and want > 0 then
@@ -393,6 +425,50 @@ function Tracker.SetWant(id, want, use, mustExist)
 		end
 	end
 	Tracker.Snapshot()
+end
+
+-- Make these items one entry, named after the first, on every list that has any of them.
+function Tracker.Group(ids, want, use, pos)
+	for name in pairs(use) do
+		local list, entry = ns.db.lists[name] or {}, nil
+		for i = #list, 1, -1 do
+			if contains(list[i], ids) then
+				if entry then table.remove(list, entry) end
+				entry = i
+			end
+		end
+		if entry then
+			setIds(list[entry], ids)
+			list[entry].want, list[entry].pos = want, pos or list[entry].pos
+		end
+	end
+	Tracker.Snapshot()
+end
+
+-- Turn an alternative back into an entry of its own, right after the one it was part of.
+function Tracker.Ungroup(id, use)
+	for name in pairs(use) do
+		local list = ns.db.lists[name] or {}
+		for i = #list, 1, -1 do
+			if list[i].alts and contains(list[i], { id }) then
+				setIds(list[i], without(Core.Ids(list[i]), id))
+				table.insert(list, i + 1, { id = id, want = list[i].want, pos = list[i].pos })
+			end
+		end
+	end
+	Tracker.Snapshot()
+end
+
+-- Remember the order of these rows on the lists in use. An entry that is added later has
+-- no place yet and comes last.
+function Tracker.SetOrder(rows, use)
+	for name in pairs(use) do
+		for _, item in ipairs(ns.db.lists[name] or {}) do
+			for i, row in ipairs(rows) do
+				if contains(item, row.ids) then item.pos = i end
+			end
+		end
+	end
 end
 
 -- Items the add box can find: the known names, and whatever any of

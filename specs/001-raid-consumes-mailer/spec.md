@@ -75,6 +75,8 @@ Extended 2026-12-29: "a super simple way to edit this list and add/remove items 
 4. **Given** I own none of an item, **When** I type part of its name and pick it, **Then** it joins the lists in use and I can type its number.
 5. **Given** an item on the list, **When** I click its x, **Then** it leaves the lists in use, and adding it again restores its number.
 6. **Given** an item that is already listed, **When** I add it again, **Then** its number does not change.
+7. **Given** Firewater with target 10 and Juju Might as its alternative, **When** the main holds 3 Juju Might, **Then** the row is short 7, and either item fills it.
+8. **Given** a list, **When** I drag a row to another place, **Then** it stays there after logging out.
 
 ---
 
@@ -132,6 +134,9 @@ Added 2026-12-29: "can we make it so it can move things out of the bank?"
 - **FR-020**: Items sold as separate auctions MUST be bought one at a time, each at its shown buyout price after its own click.
 - **FR-019**: System MUST drop an unconfirmed purchase as soon as the checklist no longer asks for exactly that item and number.
 - **FR-018**: System MUST count a purchase as in the mail until it is taken out, and MUST NOT offer an item again after a purchase without an answer.
+- **FR-024**: Users MUST be able to change the order of the rows by dragging, and the order MUST be kept. (Player feedback, 2027-01-01)
+- **FR-025**: Users MUST be able to make items alternatives of each other. Alternatives form a section with one target, named after what they do; every item is listed by name with its own count and status, and what is held, mailed, banked or on other characters counts for any of them. (Player feedback, 2027-01-01; section asked for by Shep the same day)
+- **FR-026**: For a section, System MUST buy the cheapest mix of its items that can be bought and are ticked.
 - **FR-014**: The add-on MUST NOT contain anything specific to one player. Updates MUST keep lists the user has saved.
 
 ### Key Entities
